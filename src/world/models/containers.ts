@@ -28,7 +28,7 @@ export function initContainers() {
     const m = new THREE.MeshStandardMaterial({ map, color, roughness: 0.5, metalness: 0.12 });
     // Favour the sharper mip level: ribs and lettering stay legible at yard distance
     m.onBeforeCompile = s => {
-      s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -0.8);');
+      s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -0.5);');
     };
     return m;
   };

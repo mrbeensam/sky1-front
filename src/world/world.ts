@@ -17,8 +17,8 @@ import { cloud, lettering, softDot } from './textures';
 const index = Object.fromEntries(scenes.map((s, i) => [s.id, i])) as Record<SceneId, number>;
 const DEG = Math.PI / 180;
 const FOV = 28;
-/** Lowest pixel density the scene may fall back to. */
-const FLOOR = 0.9;
+/** Canvas pixels to draw, in millions: the least and most while travelling, and the most at rest. */
+const BUDGET = { full: { least: 1.7, move: 6, hold: 8.3 }, lite: { least: 0.35, move: 0.9, hold: 1.4 } };
 
 /** Lighting for the two ends of the day/night control. */
 const LIGHT = {
@@ -57,8 +57,11 @@ export class World {
   private flight: { from: Pose; t: number } | null = null;
   private mouse = { x: 0, y: 0, tx: 0, ty: 0 };
   private size = { w: 1, h: 1 };
-  /** Pixel density in use now, and the best this device has kept up with while travelling and at rest. */
+  /** Part of the window being drawn. Smaller than the window only while the visitor is pinch-zoomed in. */
+  private view = { x: 0, y: 0, w: 1, h: 1, zoom: 1 };
+  /** Pixel density in use now, and the share of full sharpness this device keeps up with. */
   private dpr = 1;
+  private native = 1;
   private tier = { move: 1, hold: 1 };
   private drops = { move: 0, hold: 0 };
   private rest = 0;
@@ -80,9 +83,6 @@ export class World {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.night = this.nightTarget = opt.night ? 1 : 0;
-    const native = window.devicePixelRatio || 1;
-    this.tier = { move: Math.min(native, opt.lite ? 1.5 : 1.75), hold: Math.min(native, 2) };
-    this.dpr = opt.reduced ? this.tier.hold : this.tier.move;
     this.renderer.shadowMap.autoUpdate = false;
     this.hits = HITBOXES.map(h => ({ go: h.go, box: new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...h.c), new THREE.Vector3(...h.s)) }));
     this.scene.fog = this.fog;
@@ -509,15 +509,44 @@ export class World {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.size = { w, h };
-    this.renderer.setPixelRatio(this.dpr);
-    this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
+    // Pinch-zoomed: draw just the visible part, at full detail, instead of letting the browser enlarge the picture
+    const v = window.visualViewport;
+    const zoomed = !!v && v.scale > 1.02 && !this.pinching;
+    this.view = zoomed
+      ? { x: v.offsetLeft, y: v.offsetTop, w: v.width, h: v.height, zoom: v.scale }
+      : { x: 0, y: 0, w, h, zoom: 1 };
+    const css = this.renderer.domElement.style;
+    css.transform = zoomed ? `translate(${this.view.x}px, ${this.view.y}px)` : '';
+    css.width = zoomed ? `${this.view.w}px` : '';
+    css.height = zoomed ? `${this.view.h}px` : '';
+    this.native = window.devicePixelRatio || 1;
+    this.dpr = this.density(this.opt.reduced || this.rest > 0.2 ? 'hold' : 'move');
+    this.renderer.setPixelRatio(this.dpr);
+    this.renderer.setSize(this.view.w, this.view.h, false);
+    this.frames = this.slow = this.clean = 0;
+  }
+
+  private pinching = false;
+
+  /** Whole picture while fingers are moving, then the visible part redrawn sharply once they stop. */
+  setPinching(on: boolean) {
+    this.pinching = on;
+    this.resize();
+  }
+
+  /** Canvas pixels per CSS pixel. Follows browser zoom, screen density and pinch zoom, within the pixel budget. */
+  private density(k: 'move' | 'hold') {
+    const b = BUDGET[this.opt.lite ? 'lite' : 'full'];
+    const per = (m: number) => Math.sqrt((m * 1e6) / (this.view.w * this.view.h));
+    const sharp = this.native * this.view.zoom;
+    return Math.min(per(b[k]), Math.max(sharp * this.tier[k], Math.min(sharp, per(b.least))));
   }
 
   /** Service under the pointer, for direct interaction with ships, aircraft and buildings. */
   pick(px: number, py: number): string | null {
     const ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2((px / this.size.w) * 2 - 1, 1 - (py / this.size.h) * 2), this.camera);
+    ray.setFromCamera(new THREE.Vector2(((px - this.view.x) / this.view.w) * 2 - 1, 1 - ((py - this.view.y) / this.view.h) * 2), this.camera);
     let best: string | null = null, dist = 1e9;
     const p = new THREE.Vector3();
     for (const h of this.hits) if (ray.ray.intersectBox(h.box, p)) {
@@ -589,7 +618,8 @@ export class World {
     cam.lookAt(p.x, p.y, p.z);
     cam.near = Math.max(2, d * 0.12);
     cam.far = d + 900;
-    cam.setViewOffset(w, h, -p.sx * w * (1 - portrait), h * (0.2 + smooth(400, 800, p.y) * 0.07) * portrait, w, h);
+    const { view } = this;
+    cam.setViewOffset(w, h, view.x - p.sx * w * (1 - portrait), view.y + h * (0.2 + smooth(400, 800, p.y) * 0.07) * portrait, view.w, view.h);
 
     // World below, globe above
     const alt = cam.position.y;
@@ -643,7 +673,7 @@ export class World {
   private v = new THREE.Vector3();
 
   private placeMarkers(j: Journey, s: number) {
-    const { w, h } = this.size;
+    const { view } = this, { w, h } = this.size;
     const id = scenes[j.active].id;
     const settled = Math.abs(s - j.active) < 0.12 && !this.flight;
     for (const m of MARKERS) {
@@ -652,7 +682,7 @@ export class World {
       let on = settled && m.scene === id;
       if (on) {
         this.v.set(...m.at).project(this.camera);
-        const x = (this.v.x * 0.5 + 0.5) * w, y = (0.5 - this.v.y * 0.5) * h;
+        const x = view.x + (this.v.x * 0.5 + 0.5) * view.w, y = view.y + (0.5 - this.v.y * 0.5) * view.h;
         // Never sit on top of the text panel
         const s = SHOTS[id].sx, tall = w <= 860 || w <= h;
         const clear = tall ? y < h * 0.46 : s > 0 ? x > w * (id === 'home' ? 0.41 : 0.42) : x < w * 0.58;
@@ -672,7 +702,7 @@ export class World {
         c.copy(this.v).setY(this.v.y - GLOBE_Y).normalize();
         on = c.dot(new THREE.Vector3().copy(this.camera.position).setY(this.camera.position.y - GLOBE_Y).normalize()) > 0.28;
         this.v.project(this.camera);
-        const x = (this.v.x * 0.5 + 0.5) * w, y = (0.5 - this.v.y * 0.5) * h;
+        const x = view.x + (this.v.x * 0.5 + 0.5) * view.w, y = view.y + (0.5 - this.v.y * 0.5) * view.h;
         el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
         if (w <= 860 || w <= h) on = on && y < h * 0.4 && x > 10 && x < w - 70;
       }
@@ -683,9 +713,11 @@ export class World {
 
   /** Full detail once the camera settles, lighter while it travels. */
   private setDensity() {
+    // Zooming the browser, or moving to another screen, changes how many pixels are needed
+    if (this.native !== (window.devicePixelRatio || 1)) this.resize();
     if (this.opt.reduced) return;
-    const want = this.rest > 0.2 ? Math.max(this.tier.hold, this.tier.move) : this.tier.move;
-    if (want === this.dpr) return;
+    const want = this.density(this.rest > 0.2 ? 'hold' : 'move');
+    if (Math.abs(want - this.dpr) < 0.01) return;
     this.dpr = want;
     this.renderer.setPixelRatio(want);
     this.frames = this.slow = this.clean = 0;
@@ -698,12 +730,14 @@ export class World {
     if (dt > 1 / 42) this.slow++;
     if (this.frames < 60) return;
     const k = this.rest > 0.2 ? 'hold' : 'move';
-    const native = window.devicePixelRatio || 1;
     // At rest, a GPU with time to spare draws finer than the screen for cleaner edges
-    const top = k === 'hold' ? Math.min(this.opt.lite ? native : Math.max(native, 1.5), 2) : Math.min(native, this.opt.lite ? 1.5 : 1.75);
+    const top = k === 'hold' && !this.opt.lite ? 1.5 : 1;
     if (this.slow > 30) {
       this.clean = 0;
-      if (this.tier[k] > FLOOR) { this.tier[k] = Math.max(FLOOR, this.tier[k] * 0.86); this.drops[k]++; }
+      const before = this.density(k), share = this.tier[k];
+      this.tier[k] = Math.min(share, before / (this.native * this.view.zoom)) * 0.86;
+      if (this.density(k) < before - 0.01) this.drops[k]++;
+      else this.tier[k] = share;
     } else if (this.slow < 4 && ++this.clean >= 6 && this.tier[k] < top && this.drops[k] < 2) {
       // A few tries only, so quality never see-saws on a machine at its limit
       this.tier[k] = Math.min(top, this.tier[k] / 0.86);

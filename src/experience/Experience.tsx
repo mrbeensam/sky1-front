@@ -26,7 +26,8 @@ export default function Experience() {
   useEffect(() => {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const coarse = matchMedia('(pointer: coarse)').matches;
-    const lite = coarse || window.innerWidth < 820;
+    // outerWidth ignores browser zoom, so zooming in on a computer never switches to the phone version of the scene
+    const lite = coarse || Math.max(window.innerWidth, window.outerWidth) < 820;
     const journey = new Journey(reduced, i => { set({ active: i }); if (get().port !== null) focusPort(null); });
     refs.journey = journey;
     let raf = 0, last = 0, dead = false;
@@ -46,6 +47,18 @@ export default function Experience() {
     refs.wake = wake;
 
     const onResize = () => { journey.measure(); refs.world?.resize(); wake(); };
+    // Pinch zoom: sharpen the visible part shortly after the fingers stop
+    let settle = 0, pinched = false;
+    const onPinch = () => {
+      const v = window.visualViewport!;
+      if (!refs.world || (v.scale <= 1.02 && !pinched)) return;
+      if (!settle) refs.world.setPinching(true);
+      clearTimeout(settle);
+      settle = window.setTimeout(() => { settle = 0; pinched = v.scale > 1.02; refs.world?.setPinching(false); wake(); }, 140);
+      wake();
+    };
+    window.visualViewport?.addEventListener('resize', onPinch);
+    window.visualViewport?.addEventListener('scroll', onPinch);
     const ro = new ResizeObserver(() => { journey.measure(); wake(); });
     ro.observe(document.body);
     const onPop = () => { refs.world?.flyFromHere(); requestAnimationFrame(() => { journey.snap(); wake(); }); };
@@ -125,6 +138,9 @@ export default function Experience() {
       dead = true;
       cancelAnimationFrame(raf);
       ro.disconnect();
+      clearTimeout(settle);
+      window.visualViewport?.removeEventListener('resize', onPinch);
+      window.visualViewport?.removeEventListener('scroll', onPinch);
       removeEventListener('scroll', wake);
       removeEventListener('resize', onResize);
       removeEventListener('popstate', onPop);
