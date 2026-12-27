@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { C, at, rng } from '../kit';
-import { brandedSide, containerDoor, containerSide } from '../textures';
+import { brandedSide, containerDoor, containerRelief, containerSide, reeferEnd } from '../textures';
 
 /** 40 ft container in world units (1 unit is about 4 m). Length runs along x. */
 export const BOX = { l: 3, h: 0.66, w: 0.62 };
@@ -15,6 +15,7 @@ const TINTS = ['#0c6f7d', '#dfe6ea', '#17506b', '#9fb0bb', '#c79f5f', '#54727f',
 let geometry: THREE.BoxGeometry;
 let plain: THREE.Material[];
 let branded: THREE.Material[][];
+let cold: THREE.Material[];
 
 export function initContainers() {
   geometry = new THREE.BoxGeometry(BOX.l, BOX.h, BOX.w).translate(0, BOX.h / 2, 0) as THREE.BoxGeometry;
@@ -22,11 +23,26 @@ export function initContainers() {
   geometry.addGroup(0, 12, 0);
   geometry.addGroup(12, 12, 2);
   geometry.addGroup(24, 12, 1);
-  const std = (map: THREE.Texture, color = '#fff') => new THREE.MeshStandardMaterial({ map, color, roughness: 0.55, metalness: 0.12 });
+  const relief = containerRelief();
+  const std = (map: THREE.Texture, color = '#fff') => {
+    const m = new THREE.MeshStandardMaterial({ map, color, roughness: 0.5, metalness: 0.12 });
+    // Favour the sharper mip level: ribs and lettering stay legible at yard distance
+    m.onBeforeCompile = s => {
+      s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -0.8);');
+    };
+    return m;
+  };
+  const ribbed = (map: THREE.Texture, color = '#fff') => {
+    const m = std(map, color);
+    m.normalMap = relief;
+    return m;
+  };
   const door = containerDoor();
   const side = containerSide();
-  plain = [std(door), std(side), std(side)];
-  branded = LIVERIES.map(l => [std(door, l.door), std(brandedSide(l.bg, l.fg, l.accent)), std(side, l.door)]);
+  const wall = ribbed(side);
+  plain = [std(door), wall, wall];
+  cold = [std(reeferEnd()), ribbed(side, C.pearl), std(side, C.pearl)];
+  branded = LIVERIES.map(l => [std(door, l.door), ribbed(brandedSide(l.bg, l.fg, l.accent)), ribbed(side, l.door)]);
 }
 
 /** Single container for anything a crane or truck carries. */
@@ -74,6 +90,14 @@ export class ContainerField {
     this.marks.forEach((l, i) => make(l, branded[i], false));
     return g;
   }
+}
+
+/** Refrigerated containers. */
+export function reefers(list: THREE.Matrix4[]) {
+  const m = new THREE.InstancedMesh(geometry, cold, list.length);
+  list.forEach((x, i) => m.setMatrixAt(i, x));
+  m.castShadow = m.receiveShadow = true;
+  return m;
 }
 
 export const brandedInstances = (livery: number, count: number) => {

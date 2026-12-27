@@ -3,8 +3,8 @@ import { C, Kit } from '../kit';
 
 const wheels = (k: Kit, xs: number[], w: number, r = 0.15) => {
   for (const x of xs) for (const z of [-1, 1]) {
-    k.cyl(r, r, 0.14, x, r, z * w, C.rubber, 'z', 12);
-    k.cyl(r * 0.5, r * 0.5, 0.15, x, r, z * w, C.silver, 'z', 8, 'metal');
+    k.cyl(r, r, 0.14, x, r, z * w, C.rubber, 'z', 20);
+    k.cyl(r * 0.5, r * 0.5, 0.15, x, r, z * w, C.silver, 'z', 14, 'metal');
   }
 };
 

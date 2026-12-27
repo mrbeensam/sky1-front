@@ -64,7 +64,7 @@ export function globe(lite: boolean) {
       spots.push(new THREE.Matrix4().compose(v, new THREE.Quaternion().setFromUnitVectors(z, v.clone().normalize()), new THREE.Vector3(1, 1, 1)));
     }
   }
-  const land = new THREE.InstancedMesh(new THREE.CircleGeometry(step * 0.21, 6), new THREE.MeshBasicMaterial({ color: '#8fc3c9' }), spots.length);
+  const land = new THREE.InstancedMesh(new THREE.CircleGeometry(step * 0.21, lite ? 8 : 14), new THREE.MeshBasicMaterial({ color: '#8fc3c9' }), spots.length);
   spots.forEach((m, i) => land.setMatrixAt(i, m));
   spin.add(land);
 

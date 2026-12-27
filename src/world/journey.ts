@@ -44,7 +44,7 @@ export class Journey {
   tick(dt: number) {
     const target = window.scrollY;
     if (this.y < 0 || this.reduced) this.y = target;
-    this.y += (target - this.y) * (1 - Math.exp(-dt * 6.5));
+    this.y += (target - this.y) * (1 - Math.exp(-dt * 9));
     if (Math.abs(target - this.y) < 0.2) this.y = target;
     const y = this.y, sp = this.spans;
     if (!sp.length) return false;

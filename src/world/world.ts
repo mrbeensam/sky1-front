@@ -4,7 +4,7 @@ import { C, Kit, at, clamp01, lerp, mats, rng, smooth, smoother } from './kit';
 import { globe } from './globe';
 import type { Journey } from './journey';
 import { airTerminal, city, customs, lamp, palm, portOffice, tree, warehouse } from './models/buildings';
-import { ContainerField, initContainers } from './models/containers';
+import { ContainerField, initContainers, reefers } from './models/containers';
 import { railGantry, stsCrane } from './models/cranes';
 import { ship, tug } from './models/ship';
 import { aircraft, cargoLoader, locomotive, person, uld, wagon } from './models/vehicles';
@@ -17,6 +17,8 @@ import { cloud, lettering, softDot } from './textures';
 const index = Object.fromEntries(scenes.map((s, i) => [s.id, i])) as Record<SceneId, number>;
 const DEG = Math.PI / 180;
 const FOV = 28;
+/** Lowest pixel density the scene may fall back to. */
+const FLOOR = 0.9;
 
 /** Lighting for the two ends of the day/night control. */
 const LIGHT = {
@@ -55,9 +57,15 @@ export class World {
   private flight: { from: Pose; t: number } | null = null;
   private mouse = { x: 0, y: 0, tx: 0, ty: 0 };
   private size = { w: 1, h: 1 };
+  /** Pixel density in use now, and the best this device has kept up with while travelling and at rest. */
   private dpr = 1;
+  private tier = { move: 1, hold: 1 };
+  private drops = { move: 0, hold: 0 };
+  private rest = 0;
   private slow = 0;
   private frames = 0;
+  private clean = 0;
+  private tick = 0;
   portFocus: number | null = null;
   markers = new Map<string, HTMLElement>();
   portLabels: (HTMLElement | null)[] = [];
@@ -72,7 +80,10 @@ export class World {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.night = this.nightTarget = opt.night ? 1 : 0;
-    this.dpr = Math.min(window.devicePixelRatio || 1, opt.lite ? 1.5 : 1.75);
+    const native = window.devicePixelRatio || 1;
+    this.tier = { move: Math.min(native, opt.lite ? 1.5 : 1.75), hold: Math.min(native, 2) };
+    this.dpr = opt.reduced ? this.tier.hold : this.tier.move;
+    this.renderer.shadowMap.autoUpdate = false;
     this.hits = HITBOXES.map(h => ({ go: h.go, box: new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...h.c), new THREE.Vector3(...h.s)) }));
     this.scene.fog = this.fog;
     this.scene.add(this.land, this.sky, this.sun, this.sun.target, this.hemi);
@@ -107,6 +118,7 @@ export class World {
     this.scene.traverse(o => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
     this.camera.position.set(0, 160, 260);
     this.camera.lookAt(0, 0, -40);
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.render(this.scene, this.camera);
     for (const o of culled) o.frustumCulled = true;
   }
@@ -140,9 +152,9 @@ export class World {
 
     const s = this.sun.shadow;
     this.sun.castShadow = true;
-    s.mapSize.setScalar(this.opt.lite ? 1024 : 2048);
+    s.mapSize.setScalar(this.opt.lite ? 1024 : 4096);
     s.bias = -0.0006;
-    s.normalBias = 0.06;
+    s.normalBias = 0.04;
     s.camera.near = 10;
     s.camera.far = 420;
 
@@ -231,15 +243,14 @@ export class World {
     yard.block(33, -3, 6, 7, 5);
     this.land.add(yard.build());
     // Refrigerated stack with plug-in gantries
-    const rf = new Kit();
+    const rf = new Kit(), cold: THREE.Matrix4[] = [];
     for (let c = 0; c < 4; c++) for (let r = 0; r < 6; r++) for (let t = 0; t < 3; t++) {
       if (t === 2 && (c + r) % 3 === 0) continue;
       const x = -14.5 + c * 3.4, y = t * 0.66, z = -3 + r * 0.8;
-      rf.box(2.98, 0.64, 0.62, x, y, z, C.pearl);
-      rf.box(0.04, 0.5, 0.5, x + 1.5, y + 0.06, z, '#7f929e');
+      cold.push(at(x, y, z));
       rf.box(0.05, 0.08, 0.08, x + 1.51, y + 0.48, z + 0.16, C.cyan, { m: 'glow' });
     }
-    this.land.add(rf.build());
+    this.land.add(rf.build(), reefers(cold));
     const office = portOffice();
     office.position.set(52, 0, -20);
     this.land.add(office);
@@ -560,6 +571,9 @@ export class World {
       if (this.flight.t >= 1) this.flight = null;
       else p = this.blend(this.flight.from, p, this.flight.t);
     }
+    const q = this.pose;
+    const still = !!q && !this.flight && Math.abs(q.x - p.x) + Math.abs(q.y - p.y) + Math.abs(q.z - p.z) + Math.abs(q.az - p.az) + Math.abs(q.d - p.d) < 0.004;
+    this.rest = still ? this.rest + dt : 0;
     this.pose = p;
     const { w, h } = this.size;
     const aspect = w / h;
@@ -605,13 +619,21 @@ export class World {
       const ext = Math.min(125, Math.max(24, d * 0.52));
       const cs = this.sun.shadow.camera;
       if (Math.abs(cs.right - ext) > ext * 0.02) { cs.left = cs.bottom = -ext; cs.right = cs.top = ext; cs.updateProjectionMatrix(); }
-      this.sun.target.position.set(p.x, 0, p.z - ext * 0.12);
+      // Move the shadow in whole texels, so its edges hold still while the camera travels
+      const texel = (ext * 2) / this.sun.shadow.mapSize.x;
+      const right = new THREE.Vector3(0, 1, 0).cross(sunDir).normalize(), over = sunDir.clone().cross(right);
+      const aim = this.sun.target.position.set(p.x, 0, p.z - ext * 0.12);
+      const u1 = aim.dot(right), v1 = aim.dot(over);
+      aim.addScaledVector(right, Math.round(u1 / texel) * texel - u1).addScaledVector(over, Math.round(v1 / texel) * texel - v1);
       this.sun.position.copy(this.sun.target.position).addScaledVector(sunDir, 200);
     } else {
       this.sun.target.position.set(0, p.y, 0);
       this.sun.position.set(120, p.y + 90, 110);
     }
+    // Shadows refresh every other frame, which frees time for a sharper picture
+    if (reduced || this.sun.castShadow !== this.land.visible || ++this.tick % 2) this.renderer.shadowMap.needsUpdate = true;
     this.sun.castShadow = this.land.visible;
+    this.setDensity();
 
     this.placeMarkers(j, s);
     this.renderer.render(this.scene, cam);
@@ -659,15 +681,33 @@ export class World {
     });
   }
 
-  /** Trade resolution for frame rate on slower GPUs. */
+  /** Full detail once the camera settles, lighter while it travels. */
+  private setDensity() {
+    if (this.opt.reduced) return;
+    const want = this.rest > 0.2 ? Math.max(this.tier.hold, this.tier.move) : this.tier.move;
+    if (want === this.dpr) return;
+    this.dpr = want;
+    this.renderer.setPixelRatio(want);
+    this.frames = this.slow = this.clean = 0;
+  }
+
+  /** Trade resolution for frame rate on slower GPUs, and win it back when things speed up again. */
   private adapt(dt: number) {
     if (this.opt.reduced || dt > 0.09) return;
     this.frames++;
     if (dt > 1 / 42) this.slow++;
-    if (this.frames < 80) return;
-    if (this.slow > 44 && this.dpr > 0.8) {
-      this.dpr = Math.max(0.8, this.dpr * 0.82);
-      this.resize();
+    if (this.frames < 60) return;
+    const k = this.rest > 0.2 ? 'hold' : 'move';
+    const native = window.devicePixelRatio || 1;
+    // At rest, a GPU with time to spare draws finer than the screen for cleaner edges
+    const top = k === 'hold' ? Math.min(this.opt.lite ? native : Math.max(native, 1.5), 2) : Math.min(native, this.opt.lite ? 1.5 : 1.75);
+    if (this.slow > 30) {
+      this.clean = 0;
+      if (this.tier[k] > FLOOR) { this.tier[k] = Math.max(FLOOR, this.tier[k] * 0.86); this.drops[k]++; }
+    } else if (this.slow < 4 && ++this.clean >= 6 && this.tier[k] < top && this.drops[k] < 2) {
+      // A few tries only, so quality never see-saws on a machine at its limit
+      this.tier[k] = Math.min(top, this.tier[k] / 0.86);
+      this.clean = 0;
     }
     this.frames = this.slow = 0;
   }
