@@ -20,11 +20,12 @@ export default function About() {
         </p>
         <a href="#services" onClick={onNav} className="text-link">Discover Our Services <ArrowRight size={16} aria-hidden="true" /></a>
       </Scene>
-      <Scene id="values" side="right" labelledBy="value-0">
+      <Scene id="values" side="right" labelledBy="values-title">
+        <h2 id="values-title" className="sr-only-title">How we work</h2>
         <ul className="ledger">
-          {highlights.map((h, i) => (
+          {highlights.map(h => (
             <li key={h.title}>
-              <h3 id={`value-${i}`}>{h.title}</h3>
+              <h3>{h.title}</h3>
               <p>{h.desc}</p>
             </li>
           ))}

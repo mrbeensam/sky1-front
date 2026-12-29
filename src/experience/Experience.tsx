@@ -1,5 +1,5 @@
 import { gsap } from 'gsap';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ports, scenes } from '../content';
 import { TURN, useTheme } from '../context/ThemeContext';
 import { Journey } from '../world/journey';
@@ -18,6 +18,8 @@ export default function Experience() {
   const active = useExperience(s => s.active);
   const status = useExperience(s => s.status);
 
+  // The still picture holds the stage until the 3D world has faded in over it
+  const [faded, setFaded] = useState(false);
   /** Where the sky is now: night 0..1, and whether its twilight is a sunset (1) or a sunrise (0). */
   const sky = useRef({ night: 1, evening: 1 });
   const glow = useRef<HTMLDivElement>(null);
@@ -46,6 +48,10 @@ export default function Experience() {
     return () => { tween.kill(); };
   }, [theme]);
 
+  // A lost graphics context gets a fresh canvas and a rebuilt scene
+  const [generation, setGeneration] = useState(0);
+  const lost = useRef(0);
+
   useEffect(() => {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const coarse = matchMedia('(pointer: coarse)').matches;
@@ -54,12 +60,19 @@ export default function Experience() {
     const journey = new Journey(reduced, i => { set({ active: i }); if (get().port !== null) focusPort(null); });
     refs.journey = journey;
     let raf = 0, last = 0, dead = false;
+    let touched = performance.now(), due = 0;
+    let rebuild: ReturnType<typeof setTimeout> | undefined;
     /** True while the footer hides the whole scene. */
     let covered = false;
     let shown = '';
 
     const frame = (now: number) => {
       raf = 0;
+      // Fast screens ask for more frames than the scene needs, and an untouched page needs fewer still
+      const gap = refs.world?.interval(now - touched > 30000 || !document.hasFocus()) ?? 0;
+      // Keep to a schedule rather than a minimum gap, so 90 Hz screens average 60 instead of dropping to 45
+      if (last && gap && !reduced && !covered && now < due - 3) { raf = requestAnimationFrame(frame); return; }
+      due = Math.max(due + gap, now + gap / 2);
       const dt = Math.min(0.1, (now - (last || now - 16)) / 1000);
       last = now;
       const moving = journey.tick(dt);
@@ -71,6 +84,9 @@ export default function Experience() {
       else last = 0;
     };
     const wake = () => { if (!raf && !dead) raf = requestAnimationFrame(frame); };
+    const stir = () => { touched = performance.now(); wake(); };
+    const events = ['scroll', 'pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart', 'focus'];
+    for (const e of events) addEventListener(e, stir, { passive: true });
     refs.wake = wake;
 
     // Nothing animates out of sight: the footer's swell rests until it shows, the scene while the footer covers it
@@ -79,7 +95,18 @@ export default function Experience() {
     const over = new IntersectionObserver(([en]) => { covered = en.isIntersecting; wake(); }, { rootMargin: '0px 0px -100% 0px' });
     if (footer) { seen.observe(footer); over.observe(footer); }
 
-    const onResize = () => { journey.measure(); refs.world?.resize(); wake(); };
+    let width = innerWidth;
+    const onResize = () => {
+      // Rotating or resizing keeps the same section on screen. Height alone changes with the keyboard and address bar
+      const at = innerWidth !== width && journey.anchor();
+      width = innerWidth;
+      journey.measure();
+      if (at) { window.scrollTo({ top: journey.positionOf(at), behavior: 'instant' }); journey.snap(); }
+      const field = document.activeElement;
+      if (field instanceof HTMLElement && field.matches('input,textarea,select')) field.scrollIntoView({ block: 'nearest' });
+      refs.world?.resize();
+      wake();
+    };
     // Pinch zoom: sharpen the visible part shortly after the fingers stop
     let settle = 0, pinched = false;
     const onPinch = () => {
@@ -134,7 +161,12 @@ export default function Experience() {
 
     const fallback = () => { set({ status: 'fallback' }); wake(); };
     const start = async () => {
-      if (location.hash) navigate(location.hash, false);
+      if (location.hash) {
+        navigate(location.hash, false);
+        // Web fonts can shift the layout: land again unless the visitor has already moved
+        const landed = scrollY;
+        void document.fonts.ready.then(() => { if (!dead && Math.abs(scrollY - landed) < 2) navigate(location.hash, false); });
+      }
       try {
         const probe = document.createElement('canvas').getContext('webgl2');
         if (!probe) return fallback();
@@ -154,10 +186,17 @@ export default function Experience() {
         world.portLabels = labels.current;
         world.setSky(sky.current.night, sky.current.evening);
         refs.world = world;
-        canvas.current.addEventListener('webglcontextlost', () => { refs.world = null; fallback(); }, { once: true });
+        canvas.current.addEventListener('webglcontextlost', () => {
+          if (dead) return;
+          refs.world = null;
+          fallback();
+          // Twice is bad luck; more than that and the still pictures are the better page
+          if (lost.current++ < 2) rebuild = setTimeout(() => { set({ status: 'loading', progress: 0 }); setFaded(false); setGeneration(n => n + 1); }, 1500);
+        }, { once: true });
         journey.measure();
         wake();
         requestAnimationFrame(() => requestAnimationFrame(() => set({ status: 'ready' })));
+        (window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 2000)))(() => { if (!dead) world.whenIdle(); }, { timeout: 8000 });
       } catch (err) {
         console.error('3D scene unavailable, showing still images instead.', err);
         fallback();
@@ -170,6 +209,8 @@ export default function Experience() {
     return () => {
       dead = true;
       cancelAnimationFrame(raf);
+      clearTimeout(rebuild);
+      for (const e of events) removeEventListener(e, stir);
       ro.disconnect();
       seen.disconnect();
       over.disconnect();
@@ -189,17 +230,18 @@ export default function Experience() {
       refs.world = null;
       refs.journey = null;
     };
-  }, []);
+  }, [generation]);
 
   const id = scenes[active].id;
+  // False while prerendering and hydrating, so the server markup carries no theme-specific picture
+  const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
   const side = SHOTS[id].sx > 0 ? 'left' : 'right';
 
   return (
     <>
-      <div className="world" aria-hidden="true">
-        {status === 'fallback'
-          ? <Still src={`/scenes/${id}-${theme}.webp`} />
-          : <canvas ref={canvas} className="world-canvas" />}
+      <div className="world" aria-hidden="true" data-loading={status === 'loading' || undefined}>
+        {mounted && (!faded || status === 'fallback') && <Still src={`/scenes/${id}-${theme}.webp`} />}
+        {status !== 'fallback' && <canvas key={generation} ref={canvas} className="world-canvas" onTransitionEnd={() => setFaded(true)} />}
         {/* Sits on the side away from the text. The wrapper has no box, so both layers blend with the scene */}
         <div ref={glow} className="daybreak" data-off="" data-side={side === 'left' ? 'right' : 'left'}>
           <div className="horizon" />
@@ -228,7 +270,7 @@ export default function Experience() {
         <ol>
           {scenes.map((s, i) => (
             <li key={s.id}>
-              <a href={`#${s.id}`} onClick={onNav} aria-current={i === active ? 'true' : undefined}><span>{s.label}</span><i /></a>
+              <a href={`#${s.id}`} onClick={onNav} aria-label={s.label} aria-current={i === active ? 'true' : undefined}><span>{s.label}</span><i /></a>
             </li>
           ))}
         </ol>
@@ -257,10 +299,8 @@ function Loader() {
   const progress = useExperience(s => s.progress);
   const pct = Math.round(progress * 100);
   return (
-    <div className="loader" data-done={status !== 'loading' || undefined} role="progressbar" aria-label="Loading" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-      <p className="loader-name">Sky Bliss <span>Container Line</span></p>
-      <div className="loader-track"><i style={{ transform: `scaleX(${progress})` }} /></div>
-      <p className="loader-pct">{pct}%</p>
+    <div className="loader" data-done={status !== 'loading' || undefined} role="progressbar" aria-label="Loading the 3D view" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <i style={{ transform: `scaleX(${progress})` }} />
     </div>
   );
 }

@@ -95,9 +95,11 @@ export const routes: [number, number][] = [
 ];
 
 export const serviceOptions = [
+  { value: 'ocean', label: 'Ocean Freight' },
   { value: 'ocean-fcl', label: 'Ocean Freight — FCL' },
   { value: 'ocean-lcl', label: 'Ocean Freight — LCL' },
   { value: 'air', label: 'Air Freight' },
+  { value: 'inland', label: 'Inland Transportation' },
   { value: 'customs', label: 'Customs Clearance' },
   { value: 'forwarding', label: 'Freight Forwarding' },
   { value: 'warehousing', label: 'Warehousing' },

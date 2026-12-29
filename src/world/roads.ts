@@ -1,7 +1,5 @@
 import * as THREE from 'three';
-import { C, Kit, at, mats } from './kit';
-import { brandedInstances } from './models/containers';
-import { cabKit, trailerKit } from './models/vehicles';
+import { C, Kit, mats } from './kit';
 
 type P = [number, number];
 
@@ -23,7 +21,7 @@ const curve = (pts: P[]) => new THREE.CatmullRomCurve3(pts.map(p => new THREE.Ve
 /** Sample points used to flatten the terrain under every road. */
 export const roadSamples: P[] = Object.values(ROADS).flatMap(p => curve(p).getSpacedPoints(60).map(v => [v.x, v.z] as P));
 
-function ribbon(c: THREE.Curve<THREE.Vector3>, width: number, y: number, color: string, offset = 0, dash = 0) {
+export function ribbon(c: THREE.Curve<THREE.Vector3>, width: number, y: number, color: string, offset = 0, dash = 0) {
   const len = c.getLength();
   const n = dash ? Math.floor(len / (dash * 2)) * 4 : Math.ceil(len / 1.2);
   const pts = c.getSpacedPoints(n);
@@ -68,91 +66,3 @@ export function roadMesh() {
   return m;
 }
 
-/** Closed loop: out on the left lane (as in India), back on the other side. */
-function loop(pts: P[]) {
-  const c = curve(pts);
-  const n = Math.max(6, Math.round(c.getLength() / 5));
-  const lane = 0.72;
-  const out: THREE.Vector3[] = [], back: THREE.Vector3[] = [];
-  for (let i = 0; i <= n; i++) {
-    const p = c.getPointAt(i / n), t = c.getTangentAt(i / n);
-    out.push(new THREE.Vector3(p.x + t.z * lane, 0, p.z - t.x * lane));
-    back.unshift(new THREE.Vector3(p.x - t.z * lane, 0, p.z + t.x * lane));
-  }
-  const turn = (u: number, dir: number) => {
-    const p = c.getPointAt(u), t = c.getTangentAt(u).multiplyScalar(dir);
-    const l = new THREE.Vector3(t.z, 0, -t.x);
-    return [p.clone().addScaledVector(t, 2.2).addScaledVector(l, 1.7), p.clone().addScaledVector(t, 4), p.clone().addScaledVector(t, 2.2).addScaledVector(l, -1.7)];
-  };
-  const cl = new THREE.CatmullRomCurve3([...out, ...turn(1, 1), ...back, ...turn(0, -1)], true, 'centripetal');
-  cl.arcLengthDivisions = 600;
-  return cl;
-}
-
-const FLEET: [keyof typeof ROADS, number, number][] = [
-  ['portToWarehouse', 7, 4], ['warehouseToCity', 4, 2], ['cityToAirport', 2, 1],
-  ['portToRail', 4, 2], ['portToAirport', 3, 2], ['quay', 3, 2],
-];
-
-/** Instanced trucks driving the loops, plus parked ones at docks and gates. */
-export class Fleet {
-  group = new THREE.Group();
-  private cabs: THREE.InstancedMesh[];
-  private trailers: THREE.InstancedMesh[];
-  private boxes: THREE.InstancedMesh[];
-  private runs: { curve: THREE.CatmullRomCurve3; len: number; phase: number; livery: number; slot: number }[] = [];
-  private speed = 2.9;
-  lead = { pos: new THREE.Vector3(), curve: null as THREE.CatmullRomCurve3 | null };
-
-  constructor(lite: boolean, parked: { x: number; z: number; ry: number; loaded?: boolean }[]) {
-    const slots = [0, 0, 0];
-    for (const [road, full, small] of FLEET) {
-      const c = loop(ROADS[road]);
-      const n = lite ? small : full;
-      for (let i = 0; i < n; i++) {
-        const livery = this.runs.length % 3;
-        this.runs.push({ curve: c, len: c.getLength(), phase: i / n, livery, slot: slots[livery]++ });
-      }
-    }
-    const total = this.runs.length + parked.length;
-    const blank = Array.from({ length: total }, () => new THREE.Matrix4());
-    const cab = cabKit().instances(blank), trailer = trailerKit().instances(blank);
-    this.cabs = cab.children as THREE.InstancedMesh[];
-    this.trailers = trailer.children as THREE.InstancedMesh[];
-    const moving = [...slots];
-    parked.forEach((p, i) => { if (p.loaded !== false) slots[i % 3]++; });
-    this.boxes = slots.map((n, i) => brandedInstances(i, Math.max(1, n)));
-    for (const m of [...this.cabs, ...this.trailers]) m.frustumCulled = false;
-    this.group.add(cab, trailer, ...this.boxes);
-
-    const f = new THREE.Vector3();
-    parked.forEach((p, i) => {
-      const idx = this.runs.length + i;
-      f.set(Math.cos(p.ry), 0, -Math.sin(p.ry));
-      this.cabs.forEach(m => m.setMatrixAt(idx, at(p.x + f.x * 1.95, 0.05, p.z + f.z * 1.95, p.ry)));
-      this.trailers.forEach(m => m.setMatrixAt(idx, at(p.x, 0.05, p.z, p.ry)));
-      if (p.loaded !== false) this.boxes[i % 3].setMatrixAt(moving[i % 3]++, at(p.x, 0.47, p.z, p.ry));
-    });
-  }
-
-  update(t: number) {
-    const a = new THREE.Vector3(), b = new THREE.Vector3();
-    const wrap = (v: number) => ((v % 1) + 1) % 1;
-    const pose = (c: THREE.CatmullRomCurve3, len: number, s: number, reach: number, y: number) => {
-      c.getPointAt(wrap(s + reach / len), a);
-      c.getPointAt(wrap(s - reach / len), b);
-      return at((a.x + b.x) / 2, y, (a.z + b.z) / 2, Math.atan2(-(a.z - b.z), a.x - b.x));
-    };
-    this.runs.forEach((r, i) => {
-      const s = r.phase + (t * this.speed) / r.len;
-      const cab = pose(r.curve, r.len, s, 0.45, 0.05);
-      const trailer = pose(r.curve, r.len, s - 1.95 / r.len, 1.3, 0.05);
-      this.cabs.forEach(m => m.setMatrixAt(i, cab));
-      this.trailers.forEach(m => m.setMatrixAt(i, trailer));
-      const box = trailer.clone();
-      box.elements[13] = 0.47;
-      this.boxes[r.livery].setMatrixAt(r.slot, box);
-    });
-    for (const m of [...this.cabs, ...this.trailers, ...this.boxes]) m.instanceMatrix.needsUpdate = true;
-  }
-}

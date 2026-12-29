@@ -277,15 +277,27 @@ export function palm() {
     g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
     g.computeVertexNormals();
     g.rotateY(a).translate(0.41, 2.46, 0);
-    k.geo(g, i % 2 ? '#1f7a6f' : '#2b8f7d');
+    k.geo(g, i % 2 ? '#4a6b38' : '#5d7d42');
   }
   return k;
 }
 
 export function tree() {
   const k = new Kit();
-  k.cyl(0.05, 0.08, 0.7, 0, 0.35, 0, '#6d5a47', 'y', 5);
-  k.geo(new THREE.IcosahedronGeometry(0.55, 1).scale(1, 1.25, 1).translate(0, 1.25, 0), '#1f6f69');
-  k.geo(new THREE.IcosahedronGeometry(0.36, 1).translate(0.3, 0.95, 0.16), '#2a857a');
+  k.cyl(0.04, 0.08, 0.9, 0, 0.45, 0, '#5d4c3b', 'y', 5);
+  const clumps: [number, number, number, number, string][] = [
+    [0, 1.2, 0, 0.42, '#34503a'], [0.32, 1.0, 0.14, 0.3, '#425e3d'], [-0.3, 1.05, -0.1, 0.32, '#2c4633'], [0.08, 1.55, -0.12, 0.28, '#526b44'],
+  ];
+  clumps.forEach(([x, y, z, r, color], i) => {
+    const g = new THREE.IcosahedronGeometry(r * 1.12, 0), p = g.attributes.position;
+    // Ragged outline, the same for shared corners so the clump stays closed
+    for (let v = 0; v < p.count; v++) {
+      const a = Math.sin(p.getX(v) * 91.7 + p.getY(v) * 47.3 + p.getZ(v) * 63.1 + i * 5) * 43758.5;
+      const s = 0.72 + (a - Math.floor(a)) * 0.56;
+      p.setXYZ(v, p.getX(v) * s, p.getY(v) * s, p.getZ(v) * s);
+    }
+    g.computeVertexNormals();
+    k.geo(g.translate(x, y, z), color);
+  });
   return k;
 }

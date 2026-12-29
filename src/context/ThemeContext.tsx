@@ -22,6 +22,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     try { if (localStorage.getItem(KEY) === 'light') setTheme('light'); } catch { /* storage blocked */ }
   }, []);
 
+  useEffect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#071A2B' : '#E4EDF1');
+  }, [theme]);
+
   const toggleTheme = () => setTheme(prev => {
     const next = prev === 'light' ? 'dark' : 'light';
     const root = document.documentElement;

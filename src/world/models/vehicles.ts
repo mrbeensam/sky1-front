@@ -9,7 +9,16 @@ const wheels = (k: Kit, xs: number[], w: number, r = 0.15) => {
 };
 
 /** Tractor unit, front towards +x. */
-export function cabKit() {
+/** A single wheel, hub marked so that its turning can be seen. */
+export function wheelKit() {
+  const k = new Kit();
+  k.cyl(0.15, 0.15, 0.12, 0, 0, 0, C.rubber, 'z', 14);
+  k.cyl(0.075, 0.075, 0.125, 0, 0, 0, C.silver, 'z', 10, 'metal');
+  k.box(0.12, 0.024, 0.13, 0, -0.012, 0, C.graphite);
+  return k;
+}
+
+export function cabKit(shod = true) {
   const k = new Kit();
   k.box(1.25, 0.12, 0.5, -0.1, 0.18, 0, C.graphite);
   k.extrude([[-0.38, 0], [0.4, 0], [0.42, 0.34], [0.3, 0.72], [0.18, 0.86], [-0.38, 0.86]], 0.62, 0.2, 0.2, 0, C.pearl);
@@ -20,17 +29,17 @@ export function cabKit() {
   k.box(0.82, 0.07, 0.64, 0.21, 0.36, 0, C.teal);
   k.box(0.04, 0.12, 0.5, 0.62, 0.22, 0, C.graphite);
   for (const z of [-0.24, 0.24]) k.box(0.03, 0.07, 0.1, 0.635, 0.3, z, '#fff2d2', { m: 'glow' });
-  wheels(k, [0.36, -0.42, -0.72], 0.27);
+  if (shod) wheels(k, [0.36, -0.42, -0.72], 0.27);
   return k;
 }
 
 /** Skeletal container trailer. */
-export function trailerKit() {
+export function trailerKit(shod = true) {
   const k = new Kit();
   k.box(3.05, 0.1, 0.34, 0, 0.3, 0, C.graphite);
   for (const x of [-1.4, 0, 1.4]) k.box(0.1, 0.06, 0.6, x, 0.36, 0, C.steel);
   for (const z of [-0.2, 0.2]) k.box(0.03, 0.05, 0.1, -1.54, 0.3, z, C.orange, { m: 'glow' });
-  wheels(k, [-0.6, -0.95, -1.3], 0.27);
+  if (shod) wheels(k, [-0.6, -0.95, -1.3], 0.27);
   return k;
 }
 

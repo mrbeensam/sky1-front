@@ -14,6 +14,7 @@ export async function sendEnquiry(subject: string, fields: Fields): Promise<'sen
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ subject, ...fields }),
+      signal: AbortSignal.timeout(20_000),
     });
     if (!res.ok) throw new Error(`Enquiry endpoint returned ${res.status}`);
     return 'sent';

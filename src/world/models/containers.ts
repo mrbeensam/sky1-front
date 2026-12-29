@@ -11,6 +11,9 @@ const LIVERIES = [
   { bg: C.pearl, fg: '#0f3f58', accent: C.orange, door: '#e8edf0' },
   { bg: '#144a66', fg: C.pearl, accent: C.cyan, door: '#144a66' },
 ];
+/** The one box the eye can follow from warehouse to vessel. Never used for yard stock. */
+export const HERO = LIVERIES.length;
+const HERO_LIVERY = { bg: C.orange, fg: '#071a2b', accent: C.pearl, door: '#ff7849' };
 const TINTS = ['#0c6f7d', '#dfe6ea', '#17506b', '#9fb0bb', '#c79f5f', '#54727f', '#e06a45', '#2f8c97', '#c9d3d9', '#35586b'];
 
 let geometry: THREE.BoxGeometry;
@@ -31,7 +34,7 @@ export function initContainers() {
     m.onBeforeCompile = s => {
       s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -0.5);');
     };
-    return surfaced(m, 'metal', { size: 2.2, grain: 0.34, ground: 0.22 });
+    return surfaced(m, 'metal', { size: 2.2, grain: 0.42, ground: 0.22, age: 0.85 });
   };
   const ribbed = (map: THREE.Texture, color = '#fff') => {
     const m = std(map, color);
@@ -43,7 +46,7 @@ export function initContainers() {
   const wall = ribbed(side);
   plain = [std(door), wall, wall];
   cold = [std(reeferEnd()), ribbed(side, C.pearl), std(side, C.pearl)];
-  branded = LIVERIES.map(l => [std(door, l.door), ribbed(brandedSide(l.bg, l.fg, l.accent)), ribbed(side, l.door)]);
+  branded = [...LIVERIES, HERO_LIVERY].map(l => [std(door, l.door), ribbed(brandedSide(l.bg, l.fg, l.accent)), ribbed(side, l.door)]);
 }
 
 /** Single container for anything a crane or truck carries. */

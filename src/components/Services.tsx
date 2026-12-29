@@ -5,9 +5,6 @@ import Scene from './Scene';
 
 const icons: Record<ServiceId, typeof Ship> = { ocean: Ship, air: Plane, inland: Truck, customs: FileText, forwarding: Package, warehousing: Warehouse };
 
-/** Services that match one option in the enquiry form exactly. */
-const preset: Partial<Record<ServiceId, string>> = { air: 'air', customs: 'customs', forwarding: 'forwarding', warehousing: 'warehousing' };
-
 export default function Services() {
   return (
     <>
@@ -39,7 +36,7 @@ export default function Services() {
             <ul className="tags" aria-label={`${s.title} options`}>{s.tags.map(t => <li key={t}>{t}</li>)}</ul>
             <a
               href="#contact" className="text-link" aria-label={`Request a quote for ${s.title}`}
-              onClick={e => { e.preventDefault(); set({ service: preset[s.id] ?? '' }); navigate('#contact'); }}
+              onClick={e => { e.preventDefault(); set({ service: s.id }); navigate('#contact'); }}
             >
               Request a Quote <ArrowUpRight size={16} aria-hidden="true" />
             </a>

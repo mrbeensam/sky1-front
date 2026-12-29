@@ -1,14 +1,16 @@
 import { smooth } from './math';
 
 /**
- * Three Gerstner waves, shared by the sea shader and by everything that floats on it, so hulls and
+ * Five Gerstner waves of unrelated lengths, crossing one another, shared by the sea shader and by everything that floats on it, so hulls and
  * foam sit on exactly the water that is drawn. 1 world unit is about 4 m, so gravity is 9.81 / 4.
  */
 const WAVES = [
   // direction x, direction z, wavelength, amplitude
-  [0.35, -0.94, 27, 0.17],
-  [-0.62, -0.78, 15, 0.09],
-  [0.91, -0.42, 8.5, 0.045],
+  [0.35, -0.94, 29, 0.105],
+  [-0.62, -0.78, 17.3, 0.065],
+  [0.91, -0.42, 11.9, 0.042],
+  [-0.12, -0.99, 8.3, 0.027],
+  [0.74, -0.67, 6.1, 0.016],
 ].map(([x, z, length, amp]) => {
   const l = Math.hypot(x, z), k = (2 * Math.PI) / length;
   return { dx: x / l, dz: z / l, k, amp, w: Math.sqrt(2.45 * k) };

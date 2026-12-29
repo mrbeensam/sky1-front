@@ -31,7 +31,11 @@ export default function Navbar() {
       items[(i + (e.shiftKey ? -1 : 1) + items.length) % items.length].focus();
     };
     addEventListener('keydown', onKey);
-    return () => { document.body.style.overflow = ''; removeEventListener('keydown', onKey); };
+    // Rotating to a wide screen brings back the full bar, so the menu steps aside
+    const wide = matchMedia('(min-width: 1081px)');
+    const onWide = () => { if (wide.matches) setOpen(false); };
+    wide.addEventListener('change', onWide);
+    return () => { document.body.style.overflow = ''; removeEventListener('keydown', onKey); wide.removeEventListener('change', onWide); };
   }, [open]);
 
   const go = (e: React.MouseEvent<HTMLAnchorElement>) => { document.body.style.overflow = ''; setOpen(false); onNav(e); };
@@ -68,8 +72,8 @@ export default function Navbar() {
             transition={{ duration: calm ? 0 : 0.45, ease: [0.22, 1, 0.36, 1] }}
           >
             <nav aria-label="Mobile">
-              {navLinks.map(({ label, href }) => (
-                <a key={href} href={href} onClick={go} aria-current={active === href.slice(1) ? 'true' : undefined}>{label}</a>
+              {navLinks.map(({ label, href }, i) => (
+                <a key={href} href={href} style={{ '--i': i } as React.CSSProperties} onClick={go} aria-current={active === href.slice(1) ? 'true' : undefined}>{label}</a>
               ))}
             </nav>
             <a href="#contact" onClick={go} className="btn btn-primary">Get Quote</a>

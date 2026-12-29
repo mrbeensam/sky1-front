@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { rng } from './kit';
 
 type Draw = (c: CanvasRenderingContext2D) => void;
 
@@ -75,6 +76,19 @@ export const containerSide = () => canvas(SIDE.w, SIDE.h, c => {
   c.fillStyle = '#f2f2f2';
   c.fillRect(0, 0, SIDE.w, SIDE.h);
   steelwork(c);
+  // Standard size-type code and weight plate stencilled by the door end
+  c.fillStyle = 'rgba(14,22,28,.78)';
+  c.textBaseline = 'middle';
+  c.font = '700 66px Manrope, Arial';
+  c.fillText('45G1', SIDE.w - 380, 92);
+  c.font = '600 34px Manrope, Arial';
+  ['MAX GROSS  32,500 KG', 'TARE  3,900 KG', 'CU. CAP.  76.3 CU.M'].forEach((s, i) => c.fillText(s, SIDE.w - 420, 160 + i * 44));
+  // Scuffs from spreaders and handling
+  const r = rng(63);
+  for (let i = 0; i < 90; i++) {
+    c.fillStyle = r() > 0.4 ? `rgba(30,22,16,${0.06 + r() * 0.16})` : `rgba(255,255,255,${0.1 + r() * 0.2})`;
+    c.fillRect(r() * SIDE.w, r() < 0.5 ? r() * 70 : SIDE.h - r() * 110, 4 + r() * 90, 1 + r() * 5);
+  }
 });
 
 /** Relief for the pressed-steel sides, so ribs catch the sun as the camera moves. */

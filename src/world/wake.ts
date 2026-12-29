@@ -56,10 +56,13 @@ export function wake(path: (t: number) => [number, number], stern: number, beam:
       const fx = (x2 - x) / (speed * 0.1 || 1), fz = (z2 - z) / (speed * 0.1 || 1);
       const strength = smooth(0.1, 1, speed / fullSpeed) * Math.pow(1 - age / AGE, 1.1);
       const width = beam * 1.5 + age * 0.34;
+      // The water is near enough straight across the wash, so measure its two edges and join them
+      const ex = x - fx * stern, ez = z - fz * stern, half = width / 2;
+      const left = waveHeight(ex + fz * half, ez - fx * half, t), right = waveHeight(ex - fz * half, ez + fx * half, t);
       for (let j = 0; j <= ACROSS; j++) {
         const u = j / ACROSS, side = (u - 0.5) * width, k = i * (ACROSS + 1) + j;
         const px = x - fx * stern - fz * side, pz = z - fz * stern + fx * side;
-        pos.setXYZ(k, px, -1 + waveHeight(px, pz, t) + 0.09, pz);
+        pos.setXYZ(k, px, -1 + left + (right - left) * u + 0.09, pz);
         // Soft at both edges, with the two edges of the wash brighter than its middle once it spreads
         const edge = smooth(0, 0.22, u) * smooth(0, 0.22, 1 - u);
         const arms = 1 - 0.55 * smooth(1, 7, age) * (1 - Math.abs(u - 0.5) * 2);

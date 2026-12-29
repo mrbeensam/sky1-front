@@ -30,6 +30,10 @@ export class Journey {
 
   measure = () => {
     const vh = window.innerHeight;
+    // A stage taller than the screen scrolls to its end before it pins
+    for (const stage of document.querySelectorAll<HTMLElement>('[data-scene] > .stage')) {
+      stage.style.setProperty('--top', `${Math.min(0, vh - stage.offsetHeight)}px`);
+    }
     this.max = Math.max(1, document.documentElement.scrollHeight - vh);
     this.spans = scenes.flatMap(({ id }) => {
       const el = document.querySelector<HTMLElement>(`[data-scene="${id}"]`);
@@ -38,6 +42,18 @@ export class Journey {
       return [{ el, a, b: Math.max(a, a + el.offsetHeight - vh) }];
     });
   };
+
+  /** Where the visitor is, in terms that survive a change of layout. */
+  anchor() {
+    const sp = this.spans[this.active];
+    return sp && { i: this.active, k: sp.b > sp.a ? clamp01((window.scrollY - sp.a) / (sp.b - sp.a)) : 0 };
+  }
+
+  /** The scroll position that matches an anchor in the current layout. */
+  positionOf({ i, k }: { i: number; k: number }) {
+    const sp = this.spans[i];
+    return sp ? sp.a + (sp.b - sp.a) * k : window.scrollY;
+  }
 
   /** Skip damping, e.g. after a navigation jump. */
   snap() { this.y = window.scrollY; if (!this.reduced) this.enter = 0; }
@@ -63,7 +79,7 @@ export class Journey {
 
     sp.forEach(({ el }, k) => {
       const d = this.s - k;
-      const r = this.reduced ? 1 : fade * (d < 0 ? smooth(-0.6, -0.08, d) : 1 - smooth(0.12, 0.54, d));
+      const r = this.reduced ? 1 : fade * (d < 0 ? smooth(-0.56, -0.14, d) : 1 - smooth(0.2, 0.6, d));
       const q = Math.round(r * 200) / 200;
       if (this.reveal[k] !== q) {
         this.reveal[k] = q;

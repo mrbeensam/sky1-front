@@ -6,9 +6,14 @@ import Brand from './Brand';
 export default function Footer() {
   return (
     <footer className="footer">
-      <svg className="footer-swell" viewBox="0 0 1440 60" preserveAspectRatio="none" aria-hidden="true">
-        {[0, 1, 2].map(i => <path key={i} d="M-240 30 Q-120 8 0 30 T240 30 T480 30 T720 30 T960 30 T1200 30 T1440 30 T1680 30" style={{ '--i': i } as React.CSSProperties} />)}
-      </svg>
+      {/* One drawing per line, so each slides as a finished layer and nothing is repainted */}
+      <div className="footer-swell" aria-hidden="true">
+        {[0, 1, 2].map(i => (
+          <svg key={i} viewBox="0 0 1440 60" preserveAspectRatio="none" style={{ '--i': i } as React.CSSProperties}>
+            <path d="M-240 30 Q-120 8 0 30 T240 30 T480 30 T720 30 T960 30 T1200 30 T1440 30 T1680 30" />
+          </svg>
+        ))}
+      </div>
       <div className="footer-grid">
         <div className="footer-brand">
           <Brand />
