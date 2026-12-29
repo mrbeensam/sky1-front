@@ -4,13 +4,18 @@ import { C, Kit, at, clamp01, lerp, mats, rng, smooth, smoother } from './kit';
 import { globe } from './globe';
 import type { Journey } from './journey';
 import { airTerminal, city, customs, lamp, palm, portOffice, tree, warehouse } from './models/buildings';
-import { ContainerField, initContainers, reefers } from './models/containers';
+import { ContainerField, contactShade, initContainers, reefers } from './models/containers';
 import { railGantry, stsCrane } from './models/cranes';
 import { ship, tug } from './models/ship';
 import { aircraft, cargoLoader, locomotive, person, uld, wagon } from './models/vehicles';
 import { ocean } from './ocean';
 import { Fleet, ROADS, roadMesh, roadSamples } from './roads';
 import { GLOBE_Y, HITBOXES, MARKERS, SHOTS } from './shots';
+import { loadSky, type Sky } from './sky';
+import { loadSurfaces, surfaced } from './surface';
+import { wake } from './wake';
+import { wear } from './wear';
+import { buoyancy } from './waves';
 import { clearance, groundMaterial, height, terrain } from './terrain';
 import { cloud, lettering, softDot } from './textures';
 
@@ -22,11 +27,21 @@ const BUDGET = { full: { least: 1.7, move: 6, hold: 8.3 }, lite: { least: 0.35, 
 
 /** Lighting for the two ends of the day/night control. */
 const LIGHT = {
-  day: { bg: '#c9d9e1', top: '#7fa9bd', sun: '#fff0d8', sunI: 3.1, sky: '#e4f2f8', ground: '#6f8893', hemi: 1.25, glow: '#55697a', deep: '#1f6f88', shallow: '#52a9b0', glint: 1, env: 0.5 },
-  night: { bg: '#0c2a3d', top: '#04121f', sun: '#ffc58a', sunI: 1.75, sky: '#6fb0cc', ground: '#0d2a3b', hemi: 1.05, glow: '#ffffff', deep: '#0a3148', shallow: '#0f6474', glint: 0.7, env: 0.32 },
+  day: { bg: '#c9d9e1', top: '#7fa9bd', sun: '#fff0d8', sunI: 2.9, sky: '#e4f2f8', ground: '#6f8893', hemi: 1, glow: '#55697a', deep: '#1f6f88', shallow: '#52a9b0', glint: 1, env: 0.5 },
+  night: { bg: '#0c2a3d', top: '#04121f', sun: '#ffc58a', sunI: 1.75, sky: '#6fb0cc', ground: '#0d2a3b', hemi: 0.95, glow: '#ffffff', deep: '#0a3148', shallow: '#0f6474', glint: 0.7, env: 0.34 },
 };
 
+/** The warm hour between them: sunrise and sunset colour the sky differently. */
+const DAWN = { horizon: '#ffbd85', top: '#8595c6', sun: '#ffa85a', sky: '#ffd2ae', water: '#8a6a78' };
+const DUSK = { horizon: '#ee7a52', top: '#4a4282', sun: '#ff6f36', sky: '#e99d98', water: '#5a3a5c' };
+
 type Pose = { x: number; y: number; z: number; az: number; el: number; d: number; sx: number; /** 0 on the ground, 1 at the globe */ g: number };
+const POSE = ['x', 'y', 'z', 'az', 'el', 'd', 'sx', 'g'] as const;
+const still0 = (): Pose => ({ x: 0, y: 0, z: 0, az: 0, el: 0, d: 0, sx: 0, g: 0 });
+/** Seconds the camera must hold still before the picture is redrawn at resting quality. */
+const REST = 0.6;
+/** Seconds a marker keeps following its point while it fades out. */
+const FADE = 0.45;
 
 export type WorldOptions = { lite: boolean; reduced: boolean; night: boolean };
 
@@ -41,6 +56,8 @@ export class World {
   private fog = new THREE.Fog(0, 100, 500);
   private dome!: THREE.ShaderMaterial;
   private sea!: ReturnType<typeof ocean>;
+  private skies: { day?: Sky; night?: Sky } = {};
+  private studio!: THREE.Texture;
   private orb!: ReturnType<typeof globe>;
   private house!: ReturnType<typeof warehouse>;
   private fleet!: Fleet;
@@ -49,12 +66,21 @@ export class World {
   private lampMat!: THREE.PointsMaterial;
   private poolMat!: THREE.MeshBasicMaterial;
   private cloudMat!: THREE.MeshBasicMaterial;
+  private foamMat!: THREE.MeshBasicMaterial;
   private hits: { go: string; box: THREE.Box3 }[];
   private night: number;
-  private nightTarget: number;
+  /** 0 while the sun is coming up, 1 while it is going down. */
+  private evening: number;
+  private sunDir = new THREE.Vector3();
   private time = 20;
   private pose: Pose | null = null;
-  private flight: { from: Pose; t: number } | null = null;
+  private flight: { from: Pose; v: Pose; t: number; time: number } | null = null;
+  /** How fast the camera is moving, per second. */
+  private speed = still0();
+  /** Roof, route lines and globe ease towards their targets, so a jump never snaps them. */
+  private eased = { roof: 0, routes: 0, globe: 0 };
+  private fading = new Map<HTMLElement, number>();
+  private placed = new WeakMap<HTMLElement, string>();
   private mouse = { x: 0, y: 0, tx: 0, ty: 0 };
   private size = { w: 1, h: 1 };
   /** Part of the window being drawn. Smaller than the window only while the visitor is pinch-zoomed in. */
@@ -82,7 +108,7 @@ export class World {
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.night = this.nightTarget = opt.night ? 1 : 0;
+    this.night = this.evening = opt.night ? 1 : 0;
     this.renderer.shadowMap.autoUpdate = false;
     this.hits = HITBOXES.map(h => ({ go: h.go, box: new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...h.c), new THREE.Vector3(...h.s)) }));
     this.scene.fog = this.fog;
@@ -93,6 +119,7 @@ export class World {
   /** Builds in steps, yielding between them so progress is real and the page stays responsive. */
   async build(onProgress: (done: number, total: number) => void) {
     const steps = [
+      () => this.loadAssets(),
       () => this.buildSky(),
       () => this.buildGround(),
       () => this.buildPort(),
@@ -102,6 +129,7 @@ export class World {
       () => this.buildTraffic(),
       () => this.buildPlanting(),
       () => this.buildGlobe(),
+      () => this.splitMaterials(),
       async () => { this.applyLight(); await this.renderer.compileAsync(this.scene, this.camera); },
       () => this.warmUp(),
     ];
@@ -112,6 +140,53 @@ export class World {
     }
   }
 
+  /**
+   * A material shared by plain and instanced meshes makes the renderer look its shader up again at every
+   * switch, many times a frame. Each kind of mesh gets its own copy, so the lookup happens once.
+   */
+  private splitMaterials() {
+    const copies = new Map<string, THREE.Material>();
+    const depth = new Map<string, THREE.MeshDepthMaterial>();
+    // The first kind of mesh to use a material keeps the original, so whoever holds on to it (the night
+    // lights) still reaches what is drawn. Plain meshes are counted first.
+    const owner = new Map<THREE.Material, string>();
+    const kindOf = (mesh: THREE.InstancedMesh) => mesh.isInstancedMesh ? (mesh.instanceColor ? 'tinted' : 'instanced') : 'plain';
+    this.scene.traverse(o => {
+      const mesh = o as THREE.InstancedMesh;
+      if (mesh.isMesh && !mesh.isInstancedMesh) for (const m of [mesh.material].flat()) owner.set(m, 'plain');
+    });
+    this.scene.traverse(o => {
+      const mesh = o as THREE.InstancedMesh;
+      if (!mesh.isMesh) return;
+      const kind = kindOf(mesh);
+      if (mesh.castShadow) {
+        let d = depth.get(kind);
+        if (!d) depth.set(kind, (d = new THREE.MeshDepthMaterial()));
+        mesh.customDepthMaterial = d;
+      }
+      if (kind === 'plain') return;
+      const copy = (m: THREE.Material) => {
+        if (!owner.has(m)) owner.set(m, kind);
+        if (owner.get(m) === kind) return m;
+        const key = m.uuid + kind;
+        let c = copies.get(key);
+        if (!c) {
+          c = m.clone();
+          c.onBeforeCompile = m.onBeforeCompile;
+          c.customProgramCacheKey = m.customProgramCacheKey;
+          // Day and night retint the shared glow colour, so copies keep pointing at it
+          if (m === mats.glow) (c as THREE.MeshBasicMaterial).color = mats.glow.color;
+          copies.set(key, c);
+        }
+        return c;
+      };
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(copy) : copy(mesh.material);
+    });
+    this.depthMaterials = [...depth.values()];
+  }
+
+  private depthMaterials: THREE.Material[] = [];
+
   /** Uploads every texture and buffer behind the loading screen, so the first scroll never stalls. */
   private warmUp() {
     const culled: THREE.Object3D[] = [];
@@ -121,6 +196,17 @@ export class World {
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.render(this.scene, this.camera);
     for (const o of culled) o.frustumCulled = true;
+  }
+
+  /** Photographs of real surfaces and skies. Anything that fails to arrive is simply done without. */
+  private async loadAssets() {
+    const sky = (name: 'day' | 'night') => loadSky(this.renderer, `/env/${name}.hdr`).then(s => { this.skies[name] = s; }, () => {});
+    const first = this.night > 0.5 ? 'night' : 'day';
+    await Promise.all([loadSurfaces(this.renderer.capabilities.getMaxAnisotropy()), sky(first)]);
+    // The other half of the day can follow while the visitor is already looking around
+    void sky(first === 'day' ? 'night' : 'day').then(() => this.orb && this.applyLight()); // before the globe exists, the build lights it
+    surfaced(mats.paint, 'metal', { size: 3.2, grain: 0.3, relief: this.opt.lite ? 0 : 0.35, ground: 0.28 });
+    surfaced(mats.metal, 'metal', { size: 2.4, grain: 0.42, relief: this.opt.lite ? 0 : 0.5, ground: 0.2 });
   }
 
   private buildSky() {
@@ -147,7 +233,8 @@ export class World {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     env.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
     const pm = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pm.fromScene(env, 0.04).texture;
+    // Stands in until the photographed sky is there
+    this.studio = this.scene.environment = pm.fromScene(env, 0.04).texture;
     pm.dispose();
 
     const s = this.sun.shadow;
@@ -171,12 +258,16 @@ export class World {
   }
 
   private buildGround() {
-    this.land.add(terrain(this.opt.lite), roadMesh());
+    const soil = terrain(this.opt.lite), roads = roadMesh();
+    surfaced(soil.material as THREE.Material, 'concrete', { size: 14, grain: 0.34 });
+    const tarmac = surfaced(mats.paint.clone(), 'asphalt', { size: 5, grain: 0.6, relief: this.opt.lite ? 0 : 0.7 });
+    for (const m of roads.children as THREE.Mesh[]) if (m.material === mats.paint) m.material = tarmac;
+    this.land.add(soil, roads);
     this.sea = ocean([
       { x: -2, z: 22, len: 42, beam: 6.6, wake: 0 },
       { x: 72, z: 172, len: 42, beam: 6.6, wake: 1 },
       { x: -128, z: 78, len: 42, beam: 6.6, wake: 0.5 },
-    ]);
+    ], this.opt.lite);
     this.land.add(this.sea.mesh);
     const k = new Kit();
     // Quay with fenders and bollards
@@ -200,7 +291,7 @@ export class World {
     k.box(66, 0.5, 34, 0, -0.5, -112, '#7a8b96');
     for (let i = 0; i < 11; i++) k.box(0.07, 0.02, 7, -18 + i * 3.1, 0, -105, C.pearl);
     const ground = k.build(false);
-    const concrete = groundMaterial();
+    const concrete = surfaced(groundMaterial(), 'concrete', { size: 7, grain: 0.55, relief: this.opt.lite ? 0 : 0.6 });
     for (const m of ground.children as THREE.Mesh[]) if (m.material === mats.paint) m.material = concrete;
     this.land.add(ground);
   }
@@ -214,18 +305,32 @@ export class World {
     const far = ship(33);
     far.position.set(-128, -1, 78);
     this.land.add(berth, under, far);
+    // A heavy hull answers only part of the swell, a moored one less still
+    const float = (o: THREE.Object3D, t: number, length: number, beam: number, give: number) => {
+      const b = buoyancy(o.position.x, o.position.z, o.rotation.y, length, beam, t);
+      o.position.y = -1 + b.y * give;
+      o.rotation.x = b.roll * give;
+      o.rotation.z = b.pitch * give;
+    };
     this.animated.push(t => {
-      berth.position.y = -1 + Math.sin(t * 0.5) * 0.05;
-      berth.rotation.x = Math.sin(t * 0.37) * 0.003;
-      under.position.y = -1 + Math.sin(t * 0.62) * 0.14;
-      under.rotation.set(Math.sin(t * 0.5) * 0.013, 0, Math.sin(t * 0.43) * 0.007);
+      float(berth, t, 40, 6.6, 0.45);
+      float(under, t, 40, 6.6, 1);
+      float(far, t, 40, 6.6, 1);
     });
     const boat = tug();
+    boat.rotation.order = 'YZX';
     this.land.add(boat);
+    const course = (t: number): [number, number] => [14 + Math.cos(t * 0.045) * 34, 40 + Math.sin(t * 0.045) * 7];
+    const trail = wake(course, 1.3, 1.2, 1.3);
+    this.foamMat = trail.material;
+    this.land.add(trail.mesh);
     this.animated.push(t => {
-      const a = t * 0.045;
-      boat.position.set(14 + Math.cos(a) * 34, -0.95 + Math.sin(t) * 0.05, 40 + Math.sin(a) * 7);
+      const a = t * 0.045, [x, z] = course(t);
+      boat.position.set(x, -0.95, z);
       boat.rotation.y = Math.atan2(-Math.cos(a) * 7, -Math.sin(a) * 34);
+      float(boat, t, 3, 1.3, 1);
+      boat.position.y += 0.05;
+      trail.update(t);
     });
 
     // x, livery, phase, how far the box is lowered over the ship
@@ -253,7 +358,7 @@ export class World {
     this.land.add(rf.build(), reefers(cold));
     const office = portOffice();
     office.position.set(52, 0, -20);
-    this.land.add(office);
+    this.land.add(office, wear());
   }
 
   private buildRail() {
@@ -318,6 +423,7 @@ export class World {
     this.animated.push(tm => boxes.forEach((b, i) => {
       // Units ride the loader into the main deck door
       const p = ((tm + i * 6) % 12) / 12;
+      b.scale.setScalar(Math.max(0.001, smooth(0.02, 0.08, p) * (1 - smooth(0.9, 0.96, p))));
       b.position.set(126.6 - smooth(0, 0.35, p) * 3.2 - smooth(0.62, 0.95, p) * 2.6, 0.42 + smooth(0.32, 0.58, p) * 0.68, -60);
       b.visible = p > 0.02 && p < 0.96;
     }));
@@ -386,14 +492,15 @@ export class World {
 
   private buildTraffic() {
     const docks = [0, 1, 3, 4, 6, 8].map(i => ({ x: -16.5 + i * 3.1, z: -106.9, ry: -Math.PI / 2 }));
-    this.fleet = new Fleet(this.opt.lite, [
+    const parked = [
       ...docks,
       { x: 1.3, z: 14, ry: 0, loaded: false }, { x: 11.4, z: 14, ry: 0, loaded: false }, { x: -19.4, z: 14, ry: 0, loaded: false },
       { x: -5, z: -36.4, ry: Math.PI / 2 }, { x: -5, z: -30, ry: Math.PI / 2 }, { x: 5.1, z: -47, ry: -Math.PI / 2 }, { x: 5.1, z: -36.5, ry: Math.PI / 2 },
       { x: 72.8, z: -121.2, ry: -Math.PI / 2 }, { x: 76.2, z: -121.2, ry: -Math.PI / 2 }, { x: 83.1, z: -121.2, ry: -Math.PI / 2 },
       { x: -30, z: 6.6, ry: 0 }, { x: 24, z: 6.6, ry: 0 },
-    ]);
-    this.land.add(this.fleet.group);
+    ];
+    this.fleet = new Fleet(this.opt.lite, parked);
+    this.land.add(this.fleet.group, contactShade(parked.map(p => at(p.x + Math.cos(p.ry) * 0.5, 0.02, p.z - Math.sin(p.ry) * 0.5, p.ry)), 5, 1.3));
     this.animated.push(t => this.fleet.update(t));
   }
 
@@ -464,7 +571,7 @@ export class World {
   }
 
   private applyLight() {
-    const n = this.night, a = LIGHT.day, b = LIGHT.night;
+    const n = smooth(0, 1, this.night), a = LIGHT.day, b = LIGHT.night;
     const mix = (x: string, y: string, to: THREE.Color) => to.set(x).lerp(new THREE.Color(y), n);
     mix(a.bg, b.bg, this.fog.color);
     this.dome.uniforms.a.value.copy(this.fog.color);
@@ -474,37 +581,85 @@ export class World {
     mix(a.sky, b.sky, this.hemi.color);
     mix(a.ground, b.ground, this.hemi.groundColor);
     this.hemi.intensity = lerp(a.hemi, b.hemi, n);
-    this.scene.environmentIntensity = lerp(a.env, b.env, n);
+    // Twilight: nothing at full day or full night, strongest halfway between
+    const w = Math.sin(Math.PI * n) ** 1.4;
+    const warm = (key: keyof typeof DAWN, to: THREE.Color, amount: number) => to.lerp(new THREE.Color(DAWN[key]).lerp(new THREE.Color(DUSK[key]), this.evening), w * amount);
+    warm('horizon', this.fog.color, 0.75);
+    this.dome.uniforms.a.value.copy(this.fog.color);
+    warm('top', this.dome.uniforms.b.value, 0.8);
+    warm('sun', this.sun.color, 1);
+    warm('sky', this.hemi.color, 0.75);
+    this.sun.intensity *= 1 + w * 0.35;
+    // The sun sits on the horizon at twilight, so shadows stretch and then shorten as it climbs
+    this.sunDir.set(lerp(0.72, 0.82, n), lerp(0.86, 0.6, n) * (1 - 0.72 * w), lerp(0.18, 0.12, n)).normalize();
+    const sky = n > 0.5 ? this.skies.night : this.skies.day;
+    if (sky) {
+      this.scene.environment = sky.env;
+      // Turn the photograph so its sun agrees with the one casting the shadows
+      this.scene.environmentRotation.y = sky.sun - Math.atan2(lerp(0.18, 0.12, n), lerp(0.72, 0.82, n));
+      // Dim through the swap between the two skies, so it passes unnoticed
+      // Photographs differ greatly in brightness; measure each against the studio light it replaces
+      this.scene.environmentIntensity = lerp(a.env, b.env, n) * Math.min(1.5, 0.26 / sky.level) * (1 - 0.7 * Math.max(0, 1 - Math.abs(2 * n - 1) * 3));
+    } else {
+      this.scene.environment = this.studio;
+      this.scene.environmentIntensity = lerp(a.env, b.env, n);
+    }
+    this.sea.reflect(this.skies.day, this.skies.night, n, this.scene.environmentRotation.y);
     mix(a.glow, b.glow, mats.glow.color);
     mats.glow.color.multiplyScalar(lerp(1, 1.22, n));
-    this.lampMat.opacity = n * 0.85;
-    this.poolMat.opacity = n * 0.42;
-    this.cloudMat.color.set(n > 0.5 ? '#7fb0c4' : '#ffffff');
+    // Lamps stay lit into the dawn and come on late in the dusk
+    const lamps = smooth(0.25, 0.8, n);
+    this.lampMat.opacity = lamps * 0.85;
+    this.poolMat.opacity = lamps * 0.42;
+    mix('#ffffff', '#7fb0c4', this.cloudMat.color);
+    mix('#ffffff', '#e4f4f7', this.foamMat.color);
+    warm('sky', this.cloudMat.color, 0.8);
+    warm('sky', this.foamMat.color, 0.6);
     this.cloudMat.opacity = lerp(0.8, 0.42, n);
     const u = this.sea.uniforms;
     mix(a.deep, b.deep, u.uDeep.value);
     mix(a.shallow, b.shallow, u.uShallow.value);
+    warm('water', u.uDeep.value, 0.45);
+    warm('water', u.uShallow.value, 0.35);
     u.uSky.value.copy(this.dome.uniforms.b.value).lerp(this.fog.color, 0.6);
     u.uSunColor.value.copy(this.sun.color);
-    u.uGlint.value = lerp(a.glint, b.glint, n);
+    u.uGlint.value = lerp(a.glint, b.glint, n) * (1 + w * 1.1);
+    u.uSunDir.value.copy(this.sunDir);
     u.uFog.value.copy(this.fog.color);
     mix('#2b7d92', '#11506a', this.orb.sea.color);
     mix('#eaf6f6', '#7fb9c2', (this.orb.land.material as THREE.MeshBasicMaterial).color);
   }
 
-  setNight(v: boolean) { this.nightTarget = v ? 1 : 0; if (this.opt.reduced) this.night = this.nightTarget; }
+  /** night: 0 day, 1 night. The page animates it, so sky and interface share one clock. */
+  setSky(night: number, evening: number) {
+    if (night === this.night && evening === this.evening) return;
+    this.night = night;
+    this.evening = evening;
+    this.applyLight();
+    this.renderer.shadowMap.needsUpdate = true;
+  }
 
   setPointer(x: number, y: number) { this.mouse.tx = x; this.mouse.ty = y; }
 
   spinGlobe(dx: number, dy: number) {
     const d = this.orb.drag;
+    d.held = true;
+    d.moved = performance.now();
     d.yaw += dx * 0.005;
-    d.vy = dx * 0.0016;
+    d.vy = dx * 0.096;
     d.pitch = Math.min(0.5, Math.max(-0.7, d.pitch + dy * 0.004));
   }
 
+  /** Let the globe coast, unless the pointer had already come to rest. */
+  releaseGlobe() {
+    const d = this.orb?.drag;
+    if (!d?.held) return;
+    d.held = false;
+    if (performance.now() - d.moved > 80) d.vy = 0;
+  }
+
   /** Fly straight to wherever the page has just jumped, instead of replaying every scene between. */
-  flyFromHere() { if (this.pose && !this.opt.reduced) this.flight = { from: { ...this.pose }, t: 0 }; }
+  flyFromHere() { if (this.pose && !this.opt.reduced) this.flight = { from: { ...this.pose }, v: { ...this.speed }, t: 0, time: 0 }; }
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -521,7 +676,7 @@ export class World {
     css.width = zoomed ? `${this.view.w}px` : '';
     css.height = zoomed ? `${this.view.h}px` : '';
     this.native = window.devicePixelRatio || 1;
-    this.dpr = this.density(this.opt.reduced || this.rest > 0.2 ? 'hold' : 'move');
+    this.dpr = this.density(this.opt.reduced || this.rest > REST ? 'hold' : 'move');
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.view.w, this.view.h, false);
     this.frames = this.slow = this.clean = 0;
@@ -558,8 +713,10 @@ export class World {
 
   private shot(i: number, local: number): Pose {
     const s = SHOTS[scenes[i].id];
-    const drift = this.opt.reduced ? 0 : (local - 0.5) * (s.drift ?? 0);
-    return { x: s.t[0], y: s.t[1], z: s.t[2], az: s.az + drift, el: s.el, d: s.d * (this.opt.reduced ? 1 : 1.03 - local * 0.06), sx: s.sx, g: s.t[1] > 200 ? 1 : 0 };
+    // Eased at both ends, so the camera leaves and joins each flight without a change of pace
+    const l = smooth(0, 1, local);
+    const drift = this.opt.reduced ? 0 : (l - 0.5) * (s.drift ?? 0);
+    return { x: s.t[0], y: s.t[1], z: s.t[2], az: s.az + drift, el: s.el, d: s.d * (this.opt.reduced ? 1 : 1.03 - l * 0.06), sx: s.sx, g: s.t[1] > 200 ? 1 : 0 };
   }
 
   private blend(a: Pose, b: Pose, t: number): Pose {
@@ -572,11 +729,13 @@ export class World {
       az: a.az + da * e, el: lerp(a.el, b.el, e),
       d: Math.exp(lerp(Math.log(a.d), Math.log(b.d), e)) * rise, sx: lerp(a.sx, b.sx, e), g: lerp(a.g, b.g, e),
     };
-    if (Math.abs(a.g - b.g) > 0.5) {
+    const climb = smooth(0.35, 0.65, Math.abs(a.g - b.g));
+    if (climb > 0) {
       // Rise looking straight down so the network shrinks away, then swing round as the globe forms
       const [low, high] = a.g < b.g ? [a, b] : [b, a];
-      out.y = lerp(low.y, high.y, smooth(0, 0.72, out.g));
-      out.el = lerp(lerp(low.el, 83, smooth(0, 0.3, out.g)), high.el, smooth(0.62, 1, out.g));
+      const u = clamp01((out.g - low.g) / (high.g - low.g));
+      out.y = lerp(out.y, lerp(low.y, high.y, smooth(0, 0.72, u)), climb);
+      out.el = lerp(out.el, lerp(lerp(low.el, 83, smooth(0, 0.3, u)), high.el, smooth(0.62, 1, u)), climb);
     }
     return out;
   }
@@ -585,24 +744,27 @@ export class World {
     const { reduced } = this.opt;
     if (!reduced) this.time += dt;
     const t = this.time;
-    if (this.night !== this.nightTarget) {
-      const step = dt / 1.1;
-      this.night = this.nightTarget > this.night ? Math.min(1, this.night + step) : Math.max(0, this.night - step);
-      this.applyLight();
-    }
-
     // Camera
     const s = reduced ? Math.round(j.s) : j.s;
     const i = Math.min(scenes.length - 1, Math.floor(s)), f = s - i;
     let p = f > 0 ? this.blend(this.shot(i, 1), this.shot(i + 1, 0), f) : this.shot(i, j.local);
-    if (this.flight) {
-      this.flight.t += dt / 2.1;
-      if (this.flight.t >= 1) this.flight = null;
-      else p = this.blend(this.flight.from, p, this.flight.t);
+    const fl = this.flight;
+    if (fl) {
+      if (!fl.time) {
+        const far = Math.hypot(fl.from.x - p.x, fl.from.z - p.z);
+        fl.time = Math.abs(fl.from.g - p.g) > 0.5 ? 1.5 : Math.min(1.5, 0.9 + far / 250);
+      }
+      // A flight that interrupts another keeps its momentum for a moment instead of stopping dead
+      const carry = dt * Math.exp(-6 * fl.t * fl.time);
+      for (const k of POSE) fl.from[k] += fl.v[k] * carry;
+      fl.t += dt / fl.time;
+      if (fl.t >= 1) this.flight = null;
+      else p = this.blend(fl.from, p, fl.t);
     }
     const q = this.pose;
     const still = !!q && !this.flight && Math.abs(q.x - p.x) + Math.abs(q.y - p.y) + Math.abs(q.z - p.z) + Math.abs(q.az - p.az) + Math.abs(q.d - p.d) < 0.004;
     this.rest = still ? this.rest + dt : 0;
+    if (q && dt > 0.001) for (const k of POSE) this.speed[k] = (k === 'az' ? ((p.az - q.az + 540) % 360) - 180 : p[k] - q[k]) / dt;
     this.pose = p;
     const { w, h } = this.size;
     const aspect = w / h;
@@ -625,14 +787,18 @@ export class World {
     const alt = cam.position.y;
     this.land.visible = alt < 860;
     this.sky.visible = alt > 230;
-    const formed = smooth(0.64, 0.9, p.g);
+    const formed = smooth(0.54, 0.86, p.g);
     this.orb.group.visible = formed > 0;
     this.orb.group.scale.setScalar(Math.max(0.001, formed));
     this.fog.near = d * 1.25;
     this.fog.far = d * 1.7 + 230 + Math.max(0, alt - 220) * 2.4 * (1 - smooth(600, 850, alt));
-    if (this.sky.visible) {
-      this.orb.update(t, dt, reduced ? 1 : smooth(0.35, 1, 1 - Math.abs(s - index.network)), this.portFocus);
-    }
+    const near = (i: number) => 1 - Math.abs(s - i);
+    const ease = reduced || !q ? 1 : 1 - Math.exp(-dt * 5);
+    const e = this.eased;
+    e.roof += ((reduced ? +(i === index.warehousing) : smooth(0.45, 0.98, near(index.warehousing))) - e.roof) * ease;
+    e.routes += (smooth(0.5, 1, near(index.forwarding)) - e.routes) * ease;
+    e.globe += ((reduced ? 1 : smooth(0.35, 1, near(index.network))) - e.globe) * ease;
+    if (this.sky.visible) this.orb.update(t, dt, e.globe, this.portFocus);
 
     if (this.land.visible) {
       const u = this.sea.uniforms;
@@ -640,12 +806,10 @@ export class World {
       u.uFogNear.value = this.fog.near;
       u.uFogFar.value = this.fog.far;
       for (const a of this.animated) a(t);
-      this.house.setOpen(reduced ? +(i === index.warehousing) : smooth(0.45, 0.98, 1 - Math.abs(s - index.warehousing)) * (this.flight ? smooth(0.4, 1, this.flight.t) : 1));
-      const show = smooth(0.5, 1, 1 - Math.abs(s - index.forwarding));
-      for (const l of this.links) { l.mat.uniforms.o.value = show; l.mat.uniforms.t.value = t * 0.7; }
+      this.house.setOpen(e.roof);
+      for (const l of this.links) { l.mat.uniforms.o.value = e.routes; l.mat.uniforms.t.value = t * 0.7; }
 
-      const sunDir = new THREE.Vector3(lerp(0.72, 0.82, this.night), lerp(0.86, 0.6, this.night), lerp(0.18, 0.12, this.night)).normalize();
-      this.sea.uniforms.uSunDir.value.copy(sunDir);
+      const { sunDir } = this;
       const ext = Math.min(125, Math.max(24, d * 0.52));
       const cs = this.sun.shadow.camera;
       if (Math.abs(cs.right - ext) > ext * 0.02) { cs.left = cs.bottom = -ext; cs.right = cs.top = ext; cs.updateProjectionMatrix(); }
@@ -665,14 +829,28 @@ export class World {
     this.sun.castShadow = this.land.visible;
     this.setDensity();
 
-    this.placeMarkers(j, s);
+    // Labels are projected with this frame's camera, not the last one, so they stay pinned while it moves
+    cam.updateMatrixWorld();
+    this.placeMarkers(j, s, dt);
     this.renderer.render(this.scene, cam);
     this.adapt(dt);
   }
 
   private v = new THREE.Vector3();
 
-  private placeMarkers(j: Journey, s: number) {
+  private move(el: HTMLElement, x: number, y: number) {
+    const to = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
+    if (this.placed.get(el) !== to) { this.placed.set(el, to); el.style.transform = to; }
+  }
+
+  /** True while an element is shown or still fading out, which is when its position matters. */
+  private linger(el: HTMLElement, on: boolean, dt: number) {
+    const left = on ? FADE : (this.fading.get(el) ?? 0) - dt;
+    this.fading.set(el, left);
+    return left > 0;
+  }
+
+  private placeMarkers(j: Journey, s: number, dt: number) {
     const { view } = this, { w, h } = this.size;
     const id = scenes[j.active].id;
     const settled = Math.abs(s - j.active) < 0.12 && !this.flight;
@@ -680,15 +858,18 @@ export class World {
       const el = this.markers.get(m.key);
       if (!el) continue;
       let on = settled && m.scene === id;
-      if (on) {
+      // Once shown, a marker gets a little slack at the edges so it cannot flicker there
+      const slack = el.hasAttribute('data-on') ? 16 : 0;
+      if (on || (this.fading.get(el) ?? 0) > 0) {
         this.v.set(...m.at).project(this.camera);
         const x = view.x + (this.v.x * 0.5 + 0.5) * view.w, y = view.y + (0.5 - this.v.y * 0.5) * view.h;
         // Never sit on top of the text panel
         const s = SHOTS[id].sx, tall = w <= 860 || w <= h;
         const clear = tall ? y < h * 0.46 : s > 0 ? x > w * (id === 'home' ? 0.41 : 0.42) : x < w * 0.58;
-        on = clear && x > 24 && x < w - 110 && y > 104 && y < h - 40;
-        el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
+        on = on && clear && x > 24 - slack && x < w - 110 + slack && y > 104 - slack && y < h - 40 + slack;
+        this.move(el, x, y);
       }
+      this.linger(el, on, dt);
       el.toggleAttribute('data-on', on);
     }
     const globeOn = settled && id === 'network';
@@ -696,16 +877,18 @@ export class World {
     this.portLabels.forEach((el, i) => {
       if (!el) return;
       let on = globeOn;
-      if (on) {
+      const facing = el.hasAttribute('data-on') ? 0.22 : 0.28;
+      if (on || (this.fading.get(el) ?? 0) > 0) {
         this.v.copy(this.orb.positions[i]);
         this.orb.spin.localToWorld(this.v);
         c.copy(this.v).setY(this.v.y - GLOBE_Y).normalize();
-        on = c.dot(new THREE.Vector3().copy(this.camera.position).setY(this.camera.position.y - GLOBE_Y).normalize()) > 0.28;
+        on = on && c.dot(new THREE.Vector3().copy(this.camera.position).setY(this.camera.position.y - GLOBE_Y).normalize()) > facing;
         this.v.project(this.camera);
         const x = view.x + (this.v.x * 0.5 + 0.5) * view.w, y = view.y + (0.5 - this.v.y * 0.5) * view.h;
-        el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
+        this.move(el, x, y);
         if (w <= 860 || w <= h) on = on && y < h * 0.4 && x > 10 && x < w - 70;
       }
+      this.linger(el, on, dt);
       el.toggleAttribute('data-on', on);
       el.toggleAttribute('data-focus', this.portFocus === i);
     });
@@ -716,7 +899,7 @@ export class World {
     // Zooming the browser, or moving to another screen, changes how many pixels are needed
     if (this.native !== (window.devicePixelRatio || 1)) this.resize();
     if (this.opt.reduced) return;
-    const want = this.density(this.rest > 0.2 ? 'hold' : 'move');
+    const want = this.density(this.rest > REST ? 'hold' : 'move');
     if (Math.abs(want - this.dpr) < 0.01) return;
     this.dpr = want;
     this.renderer.setPixelRatio(want);
@@ -729,9 +912,9 @@ export class World {
     this.frames++;
     if (dt > 1 / 42) this.slow++;
     if (this.frames < 60) return;
-    const k = this.rest > 0.2 ? 'hold' : 'move';
-    // At rest, a GPU with time to spare draws finer than the screen for cleaner edges
-    const top = k === 'hold' && !this.opt.lite ? 1.5 : 1;
+    const k = this.rest > REST ? 'hold' : 'move';
+    // Never finer than the screen: traffic keeps moving at rest, and changing sharpness shows
+    const top = 1;
     if (this.slow > 30) {
       this.clean = 0;
       const before = this.density(k), share = this.tier[k];
@@ -759,7 +942,9 @@ export class World {
       }
       if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
     });
-    this.scene.environment?.dispose();
+    this.depthMaterials.forEach(m => m.dispose());
+    this.studio?.dispose();
+    for (const s of Object.values(this.skies)) { s.env.dispose(); s.equirect.dispose(); }
     this.sun.shadow.map?.dispose();
     this.renderer.dispose();
   }

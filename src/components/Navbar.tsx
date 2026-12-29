@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Menu, Moon, Sun, X } from 'lucide-react';
 import { navLinks, scenes, services } from '../content';
 import { useTheme } from '../context/ThemeContext';
@@ -11,6 +11,7 @@ const sectionOf = (id: string) =>
 
 export default function Navbar() {
   const [open, setOpen] = useState(false);
+  const calm = useReducedMotion();
   const { theme, toggleTheme } = useTheme();
   const active = useExperience(s => sectionOf(scenes[s.active].id));
   const toggle = useRef<HTMLButtonElement>(null);
@@ -36,7 +37,8 @@ export default function Navbar() {
   const go = (e: React.MouseEvent<HTMLAnchorElement>) => { document.body.style.overflow = ''; setOpen(false); onNav(e); };
 
   return (
-    <header className="nav" data-solid={active !== 'home' || undefined}>
+    // layoutRoot: the header is fixed, so the indicator must not measure how far the page has scrolled
+    <motion.header layoutRoot className="nav" data-solid={active !== 'home' || undefined}>
       <Brand />
       <nav className="nav-links" aria-label="Main">
         {navLinks.map(({ label, href }) => {
@@ -44,7 +46,7 @@ export default function Navbar() {
           return (
             <a key={href} href={href} onClick={onNav} aria-current={on ? 'true' : undefined}>
               {label}
-              {on && <motion.i layoutId="nav-indicator" transition={{ type: 'spring', stiffness: 320, damping: 34 }} />}
+              {on && <motion.i layoutId="nav-indicator" transition={{ type: 'spring', duration: 0.45, bounce: 0 }} />}
             </a>
           );
         })}
@@ -63,7 +65,7 @@ export default function Navbar() {
           <motion.div
             ref={menu} id="mobile-menu" className="mobile-menu"
             initial={{ clipPath: 'inset(0 0 100% 0)' }} animate={{ clipPath: 'inset(0 0 0% 0)' }} exit={{ clipPath: 'inset(0 0 100% 0)' }}
-            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: calm ? 0 : 0.45, ease: [0.22, 1, 0.36, 1] }}
           >
             <nav aria-label="Mobile">
               {navLinks.map(({ label, href }) => (
@@ -74,6 +76,6 @@ export default function Navbar() {
           </motion.div>
         )}
       </AnimatePresence>
-    </header>
+    </motion.header>
   );
 }

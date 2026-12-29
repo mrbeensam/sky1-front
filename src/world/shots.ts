@@ -6,20 +6,20 @@ export type Shot = { t: [number, number, number]; az: number; el: number; d: num
 export const GLOBE_Y = 900;
 
 export const SHOTS: Record<SceneId, Shot> = {
-  home: { t: [3, 3, 6], az: 36, el: 23, d: 108, sx: 0.17, drift: 5 },
-  about: { t: [2, 2, -20], az: -30, el: 30, d: 98, sx: 0.18, drift: 7 },
-  values: { t: [-30, 2, -10], az: 38, el: 34, d: 78, sx: -0.17, drift: 7 },
+  home: { t: [3, 3, 6], az: 36, el: 17, d: 96, sx: 0.17, drift: 5 },
+  about: { t: [2, 2, -20], az: -30, el: 22, d: 86, sx: 0.18, drift: 7 },
+  values: { t: [-30, 2, -10], az: 38, el: 22, d: 64, sx: -0.17, drift: 7 },
   services: { t: [26, 0, -56], az: 12, el: 46, d: 272, sx: 0.14, drift: 6 },
-  ocean: { t: [2, 4, 19], az: 47, el: 24, d: 74, sx: 0.18, drift: -10 },
-  air: { t: [120, 2, -56], az: -34, el: 25, d: 80, sx: -0.18, drift: 9 },
-  inland: { t: [-80, 1, -19], az: 40, el: 30, d: 72, sx: 0.18, drift: -8 },
-  customs: { t: [0, 2, -43], az: 27, el: 27, d: 60, sx: -0.18, drift: 8 },
+  ocean: { t: [2, 4, 19], az: 47, el: 14, d: 62, sx: 0.18, drift: -10 },
+  air: { t: [120, 2, -56], az: -34, el: 18, d: 76, sx: -0.18, drift: 9 },
+  inland: { t: [-80, 1, -19], az: 40, el: 18, d: 56, sx: 0.18, drift: -8 },
+  customs: { t: [0, 2, -43], az: 27, el: 15, d: 50, sx: -0.18, drift: 8 },
   forwarding: { t: [32, 0, -66], az: -14, el: 48, d: 268, sx: 0.15, drift: 7 },
-  warehousing: { t: [1, 1.5, -117], az: 28, el: 35, d: 78, sx: -0.18, drift: 7 },
+  warehousing: { t: [1, 1.5, -117], az: 28, el: 26, d: 68, sx: -0.18, drift: 7 },
   network: { t: [0, GLOBE_Y, 0], az: 0, el: 0, d: 158, sx: 0.18, drift: 0 },
-  tracking: { t: [72, 2, 172], az: 32, el: 19, d: 92, sx: 0.18, drift: 8 },
-  why: { t: [1, 1, -74], az: 34, el: 36, d: 88, sx: 0.2, drift: 9 },
-  contact: { t: [84, 6, -128], az: 27, el: 22, d: 88, sx: 0.2, drift: 6 },
+  tracking: { t: [72, 2, 172], az: 32, el: 10, d: 74, sx: 0.18, drift: 8 },
+  why: { t: [1, 1, -74], az: 34, el: 24, d: 80, sx: 0.2, drift: 9 },
+  contact: { t: [84, 6, -128], az: 27, el: 14, d: 80, sx: 0.2, drift: 6 },
 };
 
 /** Points in the world that carry an on-screen marker. */

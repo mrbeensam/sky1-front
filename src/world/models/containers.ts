@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { C, at, rng } from '../kit';
+import { surfaced } from '../surface';
 import { brandedSide, containerDoor, containerRelief, containerSide, reeferEnd } from '../textures';
 
 /** 40 ft container in world units (1 unit is about 4 m). Length runs along x. */
@@ -30,7 +31,7 @@ export function initContainers() {
     m.onBeforeCompile = s => {
       s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -0.5);');
     };
-    return m;
+    return surfaced(m, 'metal', { size: 2.2, grain: 0.34, ground: 0.22 });
   };
   const ribbed = (map: THREE.Texture, color = '#fff') => {
     const m = std(map, color);
@@ -88,8 +89,33 @@ export class ContainerField {
     };
     make(this.items, plain, true);
     this.marks.forEach((l, i) => make(l, branded[i], false));
+    // Soft contact shade under every stack, so nothing looks set down on top of the ground
+    const floor = [this.items, ...this.marks].flat().filter(m => m.elements[13] < 0.05);
+    if (floor.length) g.add(contactShade(floor, BOX.l + 0.5, BOX.w + 0.5));
     return g;
   }
+}
+
+let shadeMap: THREE.Texture | undefined;
+
+export function contactShade(list: THREE.Matrix4[], length: number, width: number) {
+  if (!shadeMap) {
+    const n = 64, data = new Uint8Array(n * n * 4);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const edge = (v: number) => Math.min(1, Math.min(v + 0.5, n - v - 0.5) / (n * 0.24));
+      data.fill(Math.round(255 * edge(x) * edge(y)), (y * n + x) * 4, (y * n + x) * 4 + 4);
+    }
+    shadeMap = new THREE.DataTexture(data, n, n);
+    shadeMap.magFilter = shadeMap.minFilter = THREE.LinearFilter;
+    shadeMap.needsUpdate = true;
+  }
+  const mesh = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(length, width).rotateX(-Math.PI / 2).translate(0, 0.014, 0),
+    new THREE.MeshBasicMaterial({ color: '#000', alphaMap: shadeMap, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    list.length,
+  );
+  list.forEach((m, i) => mesh.setMatrixAt(i, m));
+  return mesh;
 }
 
 /** Refrigerated containers. */

@@ -23,7 +23,7 @@ export default function Services() {
             const Icon = icons[s.id];
             return (
               <li key={s.id}>
-                <a href={`#${s.id}`} onClick={onNav}><Icon size={18} strokeWidth={1.7} aria-hidden="true" /> {s.title} <ArrowRight size={16} className="go" aria-hidden="true" /></a>
+                <a href={`#${s.id}`} onClick={onNav}><Icon size={18} strokeWidth={1.7} aria-hidden="true" /> <span>{s.title}</span> <ArrowRight size={16} className="go" aria-hidden="true" /></a>
               </li>
             );
           })}

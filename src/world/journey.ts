@@ -13,6 +13,8 @@ export class Journey {
   progress = 0;
   active = 0;
   private y = -1;
+  /** Runs 0 to 1 after a jump, so the new scene's text eases in while the camera flies to it. */
+  private enter = 1;
   private spans: { el: HTMLElement; a: number; b: number }[] = [];
   private reveal: number[] = [];
   private max = 1;
@@ -38,7 +40,7 @@ export class Journey {
   };
 
   /** Skip damping, e.g. after a navigation jump. */
-  snap() { this.y = window.scrollY; }
+  snap() { this.y = window.scrollY; if (!this.reduced) this.enter = 0; }
 
   /** Returns true while still easing towards the scroll position. */
   tick(dt: number) {
@@ -56,9 +58,12 @@ export class Journey {
     this.s = next && y > cur.b ? i + clamp01((y - cur.b) / (next.a - cur.b)) : i;
     this.progress = clamp01(y / this.max);
 
+    this.enter = Math.min(1, this.enter + dt / 0.9);
+    const fade = smooth(0.2, 1, this.enter);
+
     sp.forEach(({ el }, k) => {
       const d = this.s - k;
-      const r = this.reduced ? 1 : d < 0 ? smooth(-0.5, -0.04, d) : 1 - smooth(0.1, 0.46, d);
+      const r = this.reduced ? 1 : fade * (d < 0 ? smooth(-0.6, -0.08, d) : 1 - smooth(0.12, 0.54, d));
       const q = Math.round(r * 200) / 200;
       if (this.reveal[k] !== q) {
         this.reveal[k] = q;
@@ -68,6 +73,6 @@ export class Journey {
     });
     const active = Math.min(sp.length - 1, Math.round(this.s));
     if (active !== this.active) { this.active = active; this.onScene(active); }
-    return this.y !== target;
+    return this.y !== target || this.enter < 1;
   }
 }

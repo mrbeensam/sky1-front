@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { gsap } from 'gsap';
+import { useEffect, useRef, useState } from 'react';
 import { ports, scenes } from '../content';
-import { useTheme } from '../context/ThemeContext';
+import { TURN, useTheme } from '../context/ThemeContext';
 import { Journey } from '../world/journey';
 import { MARKERS, SHOTS } from '../world/shots';
 import { focusPort, get, navigate, onNav, refs, set, useExperience } from './store';
@@ -17,10 +18,32 @@ export default function Experience() {
   const active = useExperience(s => s.active);
   const status = useExperience(s => s.status);
 
+  /** Where the sky is now: night 0..1, and whether its twilight is a sunset (1) or a sunrise (0). */
+  const sky = useRef({ night: 1, evening: 1 });
+  const glow = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     themeRef.current = theme;
-    refs.world?.setNight(theme === 'dark');
-    refs.wake();
+    const s = sky.current, night = theme === 'dark' ? 1 : 0;
+    const apply = () => {
+      refs.world?.setSky(s.night, s.evening);
+      // Light spreading from the horizon, strongest halfway through
+      glow.current?.style.setProperty('--sun', (Math.sin(Math.PI * s.night) ** 1.4).toFixed(3));
+      glow.current?.style.setProperty('--high', (1 - s.night).toFixed(3));
+      glow.current?.toggleAttribute('data-evening', s.evening > 0.5);
+      // Out of the compositor entirely outside twilight, so it costs nothing to scroll past
+      glow.current?.toggleAttribute('data-off', s.night === 0 || s.night === 1);
+      refs.wake();
+    };
+    if (!document.documentElement.classList.contains('turning')) {
+      s.night = s.evening = night;
+      apply();
+      return;
+    }
+    // Starting from a settled sky the direction is set outright; reversed midway it eases across
+    if (s.night === 0 || s.night === 1) s.evening = night;
+    const tween = gsap.to(s, { night, evening: night, duration: TURN * Math.max(0.5, Math.abs(night - s.night)), ease: 'sine.inOut', onUpdate: apply });
+    return () => { tween.kill(); };
   }, [theme]);
 
   useEffect(() => {
@@ -31,20 +54,30 @@ export default function Experience() {
     const journey = new Journey(reduced, i => { set({ active: i }); if (get().port !== null) focusPort(null); });
     refs.journey = journey;
     let raf = 0, last = 0, dead = false;
+    /** True while the footer hides the whole scene. */
+    let covered = false;
+    let shown = '';
 
     const frame = (now: number) => {
       raf = 0;
       const dt = Math.min(0.1, (now - (last || now - 16)) / 1000);
       last = now;
       const moving = journey.tick(dt);
-      bar.current?.style.setProperty('--p', journey.progress.toFixed(4));
-      refs.world?.render(journey, dt);
+      const p = journey.progress.toFixed(4);
+      if (p !== shown) bar.current?.style.setProperty('--p', (shown = p));
+      if (!covered) refs.world?.render(journey, dt);
       // Ambient motion needs a steady loop; otherwise draw only when something changes
-      if (!document.hidden && ((refs.world && !reduced) || moving)) raf = requestAnimationFrame(frame);
+      if (!document.hidden && ((refs.world && !reduced && !covered) || moving)) raf = requestAnimationFrame(frame);
       else last = 0;
     };
     const wake = () => { if (!raf && !dead) raf = requestAnimationFrame(frame); };
     refs.wake = wake;
+
+    // Nothing animates out of sight: the footer's swell rests until it shows, the scene while the footer covers it
+    const footer = document.querySelector('.footer');
+    const seen = new IntersectionObserver(([en]) => footer!.toggleAttribute('data-seen', en.isIntersecting), { rootMargin: '60px' });
+    const over = new IntersectionObserver(([en]) => { covered = en.isIntersecting; wake(); }, { rootMargin: '0px 0px -100% 0px' });
+    if (footer) { seen.observe(footer); over.observe(footer); }
 
     const onResize = () => { journey.measure(); refs.world?.resize(); wake(); };
     // Pinch zoom: sharpen the visible part shortly after the fingers stop
@@ -86,7 +119,7 @@ export default function Experience() {
       root.style.cursor = hot ? 'pointer' : inNetwork() && free(e) ? 'grab' : '';
     };
     const onDown = (e: PointerEvent) => { if (inNetwork() && free(e) && refs.world) drag = { x: e.clientX, y: e.clientY }; };
-    const onUp = () => { drag = null; };
+    const onUp = () => { drag = null; refs.world?.releaseGlobe(); };
     const onClick = (e: MouseEvent) => { if (hot && free(e)) { const to = hot; hot = null; root.style.cursor = ''; navigate(to); } };
 
     addEventListener('scroll', wake, { passive: true });
@@ -119,7 +152,7 @@ export default function Experience() {
         if (dead) return world.dispose();
         world.markers = markers.current;
         world.portLabels = labels.current;
-        world.setNight(themeRef.current === 'dark');
+        world.setSky(sky.current.night, sky.current.evening);
         refs.world = world;
         canvas.current.addEventListener('webglcontextlost', () => { refs.world = null; fallback(); }, { once: true });
         journey.measure();
@@ -138,6 +171,8 @@ export default function Experience() {
       dead = true;
       cancelAnimationFrame(raf);
       ro.disconnect();
+      seen.disconnect();
+      over.disconnect();
       clearTimeout(settle);
       window.visualViewport?.removeEventListener('resize', onPinch);
       window.visualViewport?.removeEventListener('scroll', onPinch);
@@ -163,8 +198,13 @@ export default function Experience() {
     <>
       <div className="world" aria-hidden="true">
         {status === 'fallback'
-          ? <img key={id + theme} className="world-still" src={`/scenes/${id}-${theme}.webp`} alt="" />
+          ? <Still src={`/scenes/${id}-${theme}.webp`} />
           : <canvas ref={canvas} className="world-canvas" />}
+        {/* Sits on the side away from the text. The wrapper has no box, so both layers blend with the scene */}
+        <div ref={glow} className="daybreak" data-off="" data-side={side === 'left' ? 'right' : 'left'}>
+          <div className="horizon" />
+          <div className="sun" />
+        </div>
         <div className="scrim scrim-left" data-on={side === 'left' || undefined} />
         <div className="scrim scrim-right" data-on={side === 'right' || undefined} />
         <div className="scrim scrim-bottom" />
@@ -196,6 +236,20 @@ export default function Experience() {
       <Loader />
     </>
   );
+}
+
+/** Cross-fades the still images: the old one stays until its replacement has loaded and faded in. */
+function Still({ src }: { src: string }) {
+  const [stack, setStack] = useState([src]);
+  const top = stack[stack.length - 1];
+  if (top !== src) setStack([top, src]);
+  return stack.map(s => (
+    <img
+      key={s} className="world-still" src={s} alt=""
+      onLoad={e => e.currentTarget.setAttribute('data-in', '')}
+      onTransitionEnd={() => { if (s === src) setStack([s]); }}
+    />
+  ));
 }
 
 function Loader() {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { C, Kit, smoother } from '../kit';
-import { container } from './containers';
+import { C, Kit, at, clamp01, smoother } from '../kit';
+import { contactShade, container } from './containers';
 
 /** Spreader, hoist cables and the box they carry. */
 class Hoist {
@@ -8,6 +8,9 @@ class Hoist {
   private cables: THREE.Mesh;
   private spreader: THREE.Group;
   private box: THREE.Mesh;
+  /** Turns about the trolley, so cables and load swing together. */
+  private swing = new THREE.Group();
+  private shade = contactShade([at(0, 0, 0)], 3.3, 0.95);
 
   constructor(livery: number) {
     const trolley = new Kit();
@@ -24,13 +27,23 @@ class Hoist {
     for (const x of [-0.5, 0.5]) for (const z of [-0.18, 0.18]) cb.box(0.025, 1, 0.025, x, 0, z, C.graphite);
     this.cables = cb.build() as unknown as THREE.Mesh;
     this.box = container(livery);
-    this.group.add(this.spreader, this.cables);
+    this.swing.add(this.spreader, this.cables);
+    this.group.add(this.swing, this.shade);
     this.spreader.add(this.box);
     this.box.position.y = -0.66;
   }
 
   /** drop: distance from trolley down to the spreader. */
-  set(drop: number) {
+  set(drop: number, angle: number, landing: number) {
+    this.swing.rotation.x = angle;
+    this.spreader.rotation.x = -angle; // twin cables keep the box level
+    // Tight and dark as the box touches down, wider and fainter the higher it hangs
+    const height = Math.max(0, landing - drop);
+    const material = this.shade.material as THREE.MeshBasicMaterial;
+    material.opacity = 0.6 * clamp01(1 - height / 3.2);
+    this.shade.visible = material.opacity > 0.01;
+    this.shade.position.set(0, -landing - 0.66, -drop * Math.sin(angle));
+    this.shade.scale.set(1 + height * 0.14, 1, 1 + height * 0.45);
     this.spreader.position.y = -drop;
     this.cables.scale.y = Math.max(0.01, drop - 0.3);
     this.cables.position.y = -drop + 0.3;
@@ -48,6 +61,16 @@ function cycle(t: number, period: number) {
   const lowered = p < 0.22 ? 1 - smoother(p / 0.22) : p > 0.72 ? smoother(Math.min(1, (p - 0.72) / 0.22)) : 0;
   const move = smoother(Math.min(1, Math.max(0, (p - 0.2) / 0.54)));
   return { travel: back ? 1 - move : move, lowered };
+}
+
+/**
+ * Lean of the cables: back against the trolley's acceleration, plus a little left over to settle.
+ * It dies away as the load is lowered, so every box still lands exactly in place.
+ */
+function sway(t: number, period: number, reach: number) {
+  const x = (u: number) => cycle(u, period).travel * reach;
+  const accel = (x(t + 0.2) - 2 * x(t) + x(t - 0.2)) / 0.04;
+  return (accel * 0.032 + Math.sin(t * 1.9) * 0.012) * (1 - cycle(t, period).lowered);
 }
 
 /** Ship-to-shore crane. Boom reaches towards +z. */
@@ -90,7 +113,8 @@ export function stsCrane(livery: number, phase: number, shipDrop: number) {
     update(t: number) {
       const { travel, lowered } = cycle(t + phase, 22);
       hoist.group.position.set(0, H - 0.1, -0.6 + travel * 8.4);
-      hoist.set(0.7 + lowered * (travel < 0.5 ? 7.34 : shipDrop));
+      const full = travel < 0.5 ? 7.34 : shipDrop;
+      hoist.set(0.7 + lowered * full, sway(t + phase, 22, 8.4), 0.7 + full);
     },
   };
 }
@@ -119,7 +143,9 @@ export function railGantry(livery: number) {
     update(t: number) {
       const { travel, lowered } = cycle(t, 20);
       hoist.group.position.set(0, H - 0.1, 5.6 - travel * 8.2);
-      hoist.set(0.7 + lowered * (travel < 0.5 ? 5.3 : 5.04));
+      const full = travel < 0.5 ? 5.3 : 5.04;
+      // This trolley runs towards -z
+      hoist.set(0.7 + lowered * full, -sway(t, 20, 8.2), 0.7 + full);
     },
   };
 }

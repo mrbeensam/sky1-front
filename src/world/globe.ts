@@ -115,11 +115,12 @@ export function globe(lite: boolean) {
     return { mat, i, a, b };
   });
 
-  const drag = { yaw: 0, pitch: 0, vy: 0 };
+  const drag = { yaw: 0, pitch: 0, vy: 0, held: false, moved: 0 };
   return {
     group, spin, positions, drag, sea, land, rim,
     update(t: number, dt: number, reveal: number, focus: number | null) {
-      if (Math.abs(drag.vy) > 0.0001) { drag.yaw += drag.vy; drag.vy *= Math.pow(0.03, dt); }
+      // Coasting is in radians per second, so it feels the same at any refresh rate
+      if (!drag.held && Math.abs(drag.vy) > 0.005) { drag.yaw += drag.vy * dt; drag.vy *= Math.pow(0.03, dt); }
       spin.rotation.set(0.44 + drag.pitch, -1.12 + drag.yaw + Math.sin(t * 0.12) * 0.05 + (1 - reveal) * -0.9, 0);
       pins.forEach(({ ring, g }, i) => {
         const p = (t * 0.45 + i * 0.17) % 1;

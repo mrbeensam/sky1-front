@@ -19,7 +19,7 @@ export default function Hero() {
         <a href="#contact" onClick={onNav} className="btn btn-primary">Request a Quote <ArrowRight size={17} aria-hidden="true" /></a>
         <a href="#services" onClick={onNav} className="btn btn-ghost">Explore Services</a>
       </div>
-      <p className="scroll-cue" aria-hidden="true"><ArrowDown size={15} /> Scroll</p>
+      <p className="scroll-cue rise" style={{ '--i': 5 } as React.CSSProperties} aria-hidden="true"><ArrowDown size={15} /> Scroll</p>
     </Scene>
   );
 }
