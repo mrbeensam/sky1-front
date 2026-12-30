@@ -713,7 +713,7 @@ export class World {
     // Crew
     const people = [[-9, 9], [-8, 8.7], [5, 7.6], [18, 8.6], [40, 7], [126, -62], [127.4, -58], [115, -52], [-10.4, -36], [-11, -35.4], [9.4, -38], [8, -114], [12, -113.4], [-3, -111], [14, -115.6], [80, -121], [98, -118], [100, -119], [-76, -13], [-88, -12.4]];
     const pm = people.map(([x, z], i) => at(x, z < -108 && z > -127 && x < 20 ? 0.12 : 0.05, z, i, 1.15));
-    const crew = [person(C.orange).instances(pm.filter((_, i) => i % 2 === 0)), person(C.gold).instances(pm.filter((_, i) => i % 2 === 1))];
+    const crew = [person(C.orange).instances(pm.filter((_, i) => i % 2 === 0)), person('#d9d436', '#f2b705').instances(pm.filter((_, i) => i % 2 === 1))];
     this.land.add(...crew);
     this.unmirrored.push(...crew);
 

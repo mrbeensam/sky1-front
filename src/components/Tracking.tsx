@@ -18,7 +18,7 @@ export default function Tracking() {
     <Scene id="tracking" labelledBy="tracking-title">
       <p className="kicker">Shipment Tracking</p>
       <h2 id="tracking-title">Track Your Shipment</h2>
-      <p className="lede">{API ? 'Enter your booking number and email to see the latest status.' : 'For actual shipment tracking, contact our team with your booking reference.'}</p>
+      <p className="lede">{API ? 'Enter your tracking ID or booking number to see the latest status.' : 'For actual shipment tracking, contact our team with your booking reference.'}</p>
       {API ? <><ShipmentStatus /><BookButton /></> : <StatusRequest />}
     </Scene>
   );

@@ -66,7 +66,7 @@ function BookingDialog({ onClose }: { onClose: () => void }) {
         <div role="status">
           <p>Your booking reference ID is (status: <strong>Pending</strong>)</p>
           <p className="booking-ref">{done}</p>
-          <p>Keep it: you need it, with your email address, to track the shipment. This is a request, and our team will contact you to confirm it.</p>
+          <p>Keep it: with your email address, it tracks your request. A tracking ID is emailed to you once our team confirms the shipment.</p>
           <button type="button" className="btn btn-primary" onClick={() => dialog.current?.close()}>Done</button>
         </div>
       ) : (

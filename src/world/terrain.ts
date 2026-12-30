@@ -85,10 +85,6 @@ export function groundMaterial() {
       // Repaired slabs, poured at another time
       float repair = step(0.9, gh(floor(g) + 17.0));
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.76, 0.74), repair);
-      // Hairline cracks wander across some of the slabs
-      vec2 cq = vG.xz * 0.55 + vec2(gn(vG.xz * 0.9), gn(vG.xz * 0.9 + 31.0)) * 1.4;
-      float crack = (1.0 - smoothstep(0.004, 0.022, abs(gn(cq) - 0.5))) * step(0.62, gh(floor(vG.xz / 6.0)));
-      diffuseColor.rgb *= 1.0 - crack * 0.42 * detail;
       // Oil and hydraulic fluid where machines stand
       oil = smoothstep(0.66, 0.84, gn(vG.xz * 0.42 + 5.0) * 0.65 + gn(vG.xz * 1.9) * 0.35);
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.40, 0.38), oil * 0.8);`)

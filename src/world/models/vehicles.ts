@@ -137,10 +137,39 @@ export function uld() {
   return k;
 }
 
-export function person(color: string) {
+/** A dock worker in hard hat, hi-vis vest and boots, facing +x. */
+export function person(vest: string, hat: string = C.pearl) {
   const k = new Kit();
-  k.cyl(0.05, 0.045, 0.2, 0, 0.1, 0, C.graphite, 'y', 6);
-  k.cyl(0.06, 0.07, 0.2, 0, 0.3, 0, color, 'y', 8);
-  k.geo(new THREE.SphereGeometry(0.05, 8, 6).translate(0, 0.46, 0), C.gold);
+  const skin = '#b57b5a', shirt = '#3d5266', trousers = '#27384a', boots = '#15100d';
+  // A rounded limb or trunk between two joints
+  const limb = (a: [number, number, number], b: [number, number, number], r: number, color: string) => {
+    const from = new THREE.Vector3(...a), to = new THREE.Vector3(...b), dir = to.clone().sub(from);
+    const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    k.geo(new THREE.CapsuleGeometry(r, dir.length(), 3, 10), color, 'paint', new THREE.Matrix4().compose(from.add(to).multiplyScalar(0.5), turn, new THREE.Vector3(1, 1, 1)));
+  };
+  const ball = (r: number, x: number, y: number, z: number, color: string) => k.geo(new THREE.SphereGeometry(r, 14, 10).translate(x, y, z), color);
+  for (const s of [-1, 1]) {
+    // One foot a little ahead of the other, so nobody stands like a post
+    const step = s * 0.016;
+    k.bevel(0.07, 0.03, 0.038, step + 0.012, 0, s * 0.03, boots, 0.008);
+    limb([step, 0.045, s * 0.03], [step * 0.5, 0.135, s * 0.028], 0.017, trousers);
+    limb([step * 0.5, 0.135, s * 0.028], [0, 0.228, s * 0.026], 0.022, trousers);
+    // Arms: sleeve to the elbow, bare forearm, hand
+    limb([0, 0.385, s * 0.064], [-step * 0.6, 0.31, s * 0.078], 0.015, shirt);
+    limb([-step * 0.6, 0.31, s * 0.078], [-step * 1.2, 0.238, s * 0.08], 0.012, skin);
+    ball(0.015, -step * 1.3, 0.222, s * 0.08, skin);
+  }
+  k.bevel(0.064, 0.045, 0.098, 0, 0.215, 0, trousers, 0.014);
+  // Vest: narrow at the waist, broad at the shoulders, with two reflective bands
+  k.bevel(0.07, 0.07, 0.094, 0, 0.255, 0, vest, 0.018);
+  k.bevel(0.078, 0.085, 0.118, 0, 0.315, 0, vest, 0.024);
+  k.box(0.081, 0.012, 0.11, 0, 0.29, 0, '#dfe6e8', { m: 'metal' });
+  k.box(0.081, 0.012, 0.11, 0, 0.342, 0, '#dfe6e8', { m: 'metal' });
+  limb([0, 0.395, 0], [0, 0.42, 0], 0.016, skin);
+  ball(0.038, 0.002, 0.452, 0, skin);
+  ball(0.009, 0.039, 0.446, 0, skin);
+  // Hard hat: dome and brim
+  k.geo(new THREE.SphereGeometry(0.044, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.462, 0), hat);
+  k.cyl(0.05, 0.052, 0.007, 0.006, 0.464, 0, hat, 'y', 16);
   return k;
 }
