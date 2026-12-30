@@ -435,3 +435,32 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--l
 @media (max-aspect-ratio: 1/1) and (min-width: 700px) and (min-height: 1000px) {
   :root:not(.dark) .scrim-bottom { top: 52%; }
 }
+
+/* ---- Fitting every screen ---- */
+/* Large monitors, 2K and 4K: everything sized in rem grows with the screen, so text is not a speck in the corner.
+   Held back by height too, so ultrawide screens are not blown up */
+@media (min-width: 1920px) and (min-height: 900px) {
+  html { font-size: clamp(100%, min(0.834vw, 1.48vh), 200%); }
+  :root { --nav-h: 4.75rem; }
+  .btn { min-height: 3.125rem; }
+  input, select, textarea, .nav-cta { min-height: 3rem; }
+  .icon-btn { width: 2.75rem; height: 2.75rem; }
+  .brand-mark { width: 2.5rem; height: 2.5rem; }
+}
+/* Upright tablets */
+@media (min-width: 700px) and (max-aspect-ratio: 1/1) and (min-height: 900px) {
+  html { font-size: 112.5%; }
+}
+/* Phones held sideways: keep the words on their own half, clear of the globe and the buildings */
+@media (min-aspect-ratio: 1/1) and (max-height: 560px) {
+  .panel, .panel-wide, .stage-right .panel { width: min(100%, 26rem, 52vw); }
+}
+/* Short, narrow phones: the fade starts higher, so words never sit on busy scenery */
+@media (max-aspect-ratio: 1/1) and (max-width: 420px) and (max-height: 700px) {
+  .scrim-bottom { top: 14%; }
+}
+@media (max-width: 520px) {
+  .booking { padding: 1rem; }
+  .booking h2 { font-size: 1.25rem; }
+  .reasons, .form { column-gap: 0; }
+}

@@ -7,7 +7,7 @@ export const navLinks = [
   { label: 'About', href: '#about' },
   { label: 'Services', href: '#services' },
   { label: 'Network', href: '#network' },
-  { label: 'Tracking', href: '#tracking' },
+  { label: 'Tracking', href: '/track.html' },
   { label: 'Contact', href: '#contact' },
 ];
 
@@ -114,7 +114,7 @@ export const footerLinks: Record<string, { label: string; href: string }[]> = {
     { label: 'Contact', href: '#contact' },
   ],
   Support: [
-    { label: 'Track Shipment', href: '#tracking' },
+    { label: 'Track Shipment', href: '/track.html' },
     { label: 'Get a Quote', href: '#contact' },
   ],
 };

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, LoaderCircle, Moon, RefreshCw, Ship, Sun } from 'lucide-react';
 import { API, ApiError, post } from '../api';
 import { useTheme } from '../context/ThemeContext';
-import { EMAIL } from '../content';
+import StatusRequest from './StatusRequest';
 
 /** Filled by the backend from its own records; values it does not have yet are null. */
 type Shipment = {
@@ -73,7 +73,7 @@ export default function TrackingPage() {
       <main>
         <p className="kicker">Shipment Tracking</p>
         <h1>Track Your Shipment</h1>
-        {!API ? <p className="card">Online tracking is not available yet. Email <a href={`mailto:${EMAIL}`}>{EMAIL}</a> with your booking reference.</p> : (
+        {!API ? <div className="card"><StatusRequest /></div> : (
           <form className="card search" onSubmit={e => { e.preventDefault(); void lookUp(); }}>
             <div>
               <label htmlFor="id">Tracking ID or booking number</label>

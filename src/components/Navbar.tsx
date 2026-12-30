@@ -9,6 +9,8 @@ import Brand from './Brand';
 const sectionOf = (id: string) =>
   id === 'values' ? 'about' : services.some(s => s.id === id) ? 'services' : id;
 
+const sectionFor = (href: string) => (href.startsWith('#') ? href.slice(1) : 'tracking');
+
 export default function Navbar() {
   const [open, setOpen] = useState(false);
   const calm = useReducedMotion();
@@ -46,7 +48,7 @@ export default function Navbar() {
       <Brand />
       <nav className="nav-links" aria-label="Main">
         {navLinks.map(({ label, href }) => {
-          const on = active === href.slice(1);
+          const on = active === sectionFor(href);
           return (
             <a key={href} href={href} onClick={onNav} aria-current={on ? 'true' : undefined}>
               {label}
@@ -73,7 +75,7 @@ export default function Navbar() {
           >
             <nav aria-label="Mobile">
               {navLinks.map(({ label, href }, i) => (
-                <a key={href} href={href} style={{ '--i': i } as React.CSSProperties} onClick={go} aria-current={active === href.slice(1) ? 'true' : undefined}>{label}</a>
+                <a key={href} href={href} style={{ '--i': i } as React.CSSProperties} onClick={go} aria-current={active === sectionFor(href) ? 'true' : undefined}>{label}</a>
               ))}
             </nav>
             <a href="#contact" onClick={go} className="btn btn-primary">Get Quote</a>
