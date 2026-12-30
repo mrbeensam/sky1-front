@@ -31,15 +31,15 @@
 
 :root {
   transition: --bg .6s ease-in-out, --surface .6s ease-in-out, --ink .6s ease-in-out, --muted .6s ease-in-out, --line .6s ease-in-out, --accent .6s ease-in-out, --link .6s ease-in-out, --field .6s ease-in-out, --field-line .6s ease-in-out;
-  --bg: #e4edf1;
-  --surface: #f4f7f9;
+  --bg: #ddd9d0;
+  --surface: #e9e5dc;
   --ink: #0a2133;
-  --muted: #38505f;
-  --line: rgb(16 45 64 / .2);
-  --accent: #7d5a1c;
-  --link: #066773;
-  --field: #ffffff;
-  --field-line: #6b8292;
+  --muted: #2f4553;
+  --line: rgb(16 45 64 / .22);
+  --accent: #6b4a0f;
+  --link: #05565f;
+  --field: #f5f2ea;
+  --field-line: #5f7482;
   --error: #a8330b;
   --ease: cubic-bezier(.22, 1, .36, 1);
   --gutter: clamp(1.25rem, 4.4vw, 5rem);
@@ -112,6 +112,13 @@
 .scrim-left { background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 93%, transparent) 0, color-mix(in srgb, var(--bg) 84%, transparent) 38%, color-mix(in srgb, var(--bg) 40%, transparent) 68%, transparent); }
 .scrim-right { left: auto; background: linear-gradient(270deg, color-mix(in srgb, var(--bg) 93%, transparent) 0, color-mix(in srgb, var(--bg) 84%, transparent) 42%, color-mix(in srgb, var(--bg) 40%, transparent) 70%, transparent); }
 .scrim[data-on] { opacity: 1; }
+/* Daylight: a narrower, lighter wash behind the words, so the port is not veiled. A soft halo keeps them legible */
+:root:not(.dark) .scrim-left, :root:not(.dark) .scrim-right { width: min(62vw, 900px); }
+:root:not(.dark) .scrim-left { background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 88%, transparent) 0, color-mix(in srgb, var(--bg) 72%, transparent) 42%, color-mix(in srgb, var(--bg) 24%, transparent) 72%, transparent); }
+:root:not(.dark) .scrim-right { background: linear-gradient(270deg, color-mix(in srgb, var(--bg) 88%, transparent) 0, color-mix(in srgb, var(--bg) 72%, transparent) 46%, color-mix(in srgb, var(--bg) 24%, transparent) 74%, transparent); }
+:root:not(.dark) .panel > :is(h1, h2, p, .kicker, .legend), :root:not(.dark) .panel :is(.display, label, .hint) { text-shadow: 0 0 10px var(--bg), 0 0 3px var(--bg); }
+:root:not(.dark) .panel :is(input, select, textarea, .btn) { box-shadow: 0 2px 8px rgb(10 33 51 / .12); }
+:root:not(.dark) .panel :is(input, select, textarea):focus { box-shadow: 0 0 0 1px var(--link); }
 .scrim-bottom { display: none; }
 .scrim-top { height: 130px; background: linear-gradient(var(--bg), transparent); opacity: .72; }
 
@@ -428,3 +435,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--l
 .shipment li { border-left: 2px solid var(--link); padding: 0 0 .8rem .8rem; font-size: .9rem; }
 .shipment time, .shipment li span { display: block; color: var(--muted); font-size: .8125rem; }
 @media (max-width: 34rem) { .booking .form { grid-template-columns: minmax(0, 1fr); } }
+
+/* Tall tablets have room below the port: the daylight fade can start lower and leave the water in view */
+@media (max-aspect-ratio: 1/1) and (min-width: 700px) and (min-height: 1000px) {
+  :root:not(.dark) .scrim-bottom { top: 52%; }
+}

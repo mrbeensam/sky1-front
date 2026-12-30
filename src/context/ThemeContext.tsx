@@ -23,7 +23,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#071A2B' : '#E4EDF1');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#071A2B' : '#DDD9D0');
   }, [theme]);
 
   const toggleTheme = () => setTheme(prev => {

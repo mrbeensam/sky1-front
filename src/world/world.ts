@@ -27,7 +27,7 @@ const DEG = Math.PI / 180;
 const FOV = 28;
 /** Lighting for the two ends of the day/night control. */
 const LIGHT = {
-  day: { bg: '#c6d3da', top: '#7ea3bd', sun: '#ffe9c8', sunI: 3.1, sky: '#d9e9f4', ground: '#776f62', hemi: 0.92, glow: '#55697a', deep: '#093452', shallow: '#1d6158', glint: 1, env: 0.5 },
+  day: { bg: '#b7c0c0', top: '#5f89a8', sun: '#ffdfae', sunI: 3.15, sky: '#c9dcea', ground: '#6b6254', hemi: 0.72, glow: '#55697a', deep: '#093452', shallow: '#1d6158', glint: 0.85, env: 0.42 },
   night: { bg: '#0c2a3d', top: '#04121f', sun: '#ffc58a', sunI: 1.75, sky: '#6fb0cc', ground: '#0d2a3b', hemi: 0.95, glow: '#ffffff', deep: '#041927', shallow: '#0a3436', glint: 0.7, env: 0.34 },
 };
 
@@ -761,6 +761,8 @@ export class World {
     mix(a.sky, b.sky, this.hemi.color);
     mix(a.ground, b.ground, this.hemi.groundColor);
     this.hemi.intensity = lerp(a.hemi, b.hemi, n);
+    // Daylight is exposed a little lower, so whites keep their shape and shadows give depth
+    this.renderer.toneMappingExposure = lerp(1, 1.12, n);
     // Twilight: nothing at full day or full night, strongest halfway between
     const w = Math.sin(Math.PI * n) ** 1.4;
     const warm = (key: keyof typeof DAWN, to: THREE.Color, amount: number) => to.lerp(new THREE.Color(DAWN[key]).lerp(new THREE.Color(DUSK[key]), this.evening), w * amount);
@@ -791,7 +793,7 @@ export class World {
     const lamps = smooth(0.25, 0.8, n);
     this.lampMat.opacity = lamps * 0.85;
     this.poolMat.opacity = lamps * 0.42;
-    mix('#ffffff', '#7fb0c4', this.cloudMat.color);
+    mix('#e6e6e2', '#7fb0c4', this.cloudMat.color);
     mix('#ffffff', '#e4f4f7', this.foamMat.color);
     warm('sky', this.cloudMat.color, 0.8);
     warm('sky', this.foamMat.color, 0.6);
@@ -984,8 +986,9 @@ export class World {
     const formed = smooth(0.54, 0.86, p.g);
     this.orb.group.visible = formed > 0;
     this.orb.group.scale.setScalar(Math.max(0.001, formed));
-    this.fog.near = d * 1.12;
-    this.fog.far = d * 1.7 + 230 + Math.max(0, alt - 220) * 2.4 * (1 - smooth(600, 850, alt));
+    const clear = 1 - smooth(0, 1, this.night);
+    this.fog.near = d * (1.12 + 0.22 * clear);
+    this.fog.far = d * (1.7 + 0.3 * clear) + 230 + Math.max(0, alt - 220) * 2.4 * (1 - smooth(600, 850, alt));
     const near = (i: number) => 1 - Math.abs(s - i);
     const ease = reduced || !q ? 1 : 1 - Math.exp(-dt * 5);
     const e = this.eased;
