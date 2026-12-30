@@ -90,23 +90,18 @@
 .world-still[data-in] { opacity: 1; }
 .world-canvas { position: relative; transition: opacity .9s cubic-bezier(.37, 0, .63, 1); }
 .world[data-loading] .world-canvas { opacity: 0; }
-/* Sunrise and sunset: the sun lifts from the far edge of the port, or sinks back into it. Sits under the text scrims.
+/* Sunrise and sunset: golden light over the port. Sits under the text scrims.
    --sun is how much twilight there is (0..1), --high how far into the day */
-.daybreak { display: contents; --sun: 0; --high: 0; --x: 76%; --warm: 255 184 74; --core: #fffdf0; --rim: #ffd45e; }
+.daybreak { display: contents; --sun: 0; --high: 0; --x: 76%; --warm: 255 184 74; }
 .daybreak[data-side='left'] { --x: 24%; }
-.daybreak[data-evening] { --warm: 255 108 48; --core: #ffe6bd; --rim: #ff8a3c; }
+.daybreak[data-evening] { --warm: 255 108 48; }
 .daybreak[data-off] > * { display: none; }
-.horizon, .sun { --y: calc(41% - var(--high) * 29%); --r: clamp(46px, 6.6vw, 104px); position: absolute; inset: 0; pointer-events: none; }
+.horizon { --y: calc(41% - var(--high) * 29%); position: absolute; inset: 0; pointer-events: none; }
 /* Golden light across the whole scene */
 .horizon { opacity: var(--sun); mix-blend-mode: soft-light;
   background:
     radial-gradient(95% 75% at var(--x) var(--y), rgb(255 238 190), rgb(var(--warm) / .85) 36%, transparent 78%),
     linear-gradient(rgb(var(--warm) / .8), rgb(var(--warm) / .25) 75%, transparent); }
-/* The disc and the halo around it */
-.sun { opacity: min(1, var(--sun) * 1.5); mix-blend-mode: screen;
-  background:
-    radial-gradient(circle at var(--x) var(--y), var(--core) 0 calc(var(--r) * .62), var(--rim) calc(var(--r) - 1px), rgb(var(--warm) / .75) calc(var(--r) + 2px), rgb(var(--warm) / .34) calc(var(--r) * 2.1), rgb(var(--warm) / .14) calc(var(--r) * 4), transparent calc(var(--r) * 6)),
-    linear-gradient(transparent calc(var(--y) - 5%), rgb(var(--warm) / .22) var(--y), transparent calc(var(--y) + 9%)); }
 .scrim { position: absolute; inset: 0; pointer-events: none; }
 .scrim-left, .scrim-right { width: min(74vw, 1050px); opacity: 0; transition: opacity .8s cubic-bezier(.37, 0, .63, 1); }
 .scrim-left { background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 93%, transparent) 0, color-mix(in srgb, var(--bg) 84%, transparent) 38%, color-mix(in srgb, var(--bg) 40%, transparent) 68%, transparent); }

@@ -245,7 +245,6 @@ export default function Experience() {
         {/* Sits on the side away from the text. The wrapper has no box, so both layers blend with the scene */}
         <div ref={glow} className="daybreak" data-off="" data-side={side === 'left' ? 'right' : 'left'}>
           <div className="horizon" />
-          <div className="sun" />
         </div>
         <div className="scrim scrim-left" data-on={side === 'left' || undefined} />
         <div className="scrim scrim-right" data-on={side === 'right' || undefined} />
