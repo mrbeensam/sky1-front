@@ -15,6 +15,7 @@ Set these in `.env` (see `.env.example`), then rebuild.
 
 - `VITE_SITE_URL`: public address, used for social sharing images
 - `VITE_ENQUIRY_ENDPOINT`: form service that accepts a JSON POST. While empty, the contact and tracking forms open a ready-to-send email
+- `VITE_API_URL`: booking backend (see `../backend/README.md`). While empty, booking is hidden and tracking sends a status request
 
 ## Where things are
 

@@ -1,8 +1,11 @@
 import { useRef, useState } from 'react';
 import { ArrowRight, LoaderCircle } from 'lucide-react';
+import { API } from '../api';
 import { sendEnquiry, toText } from '../enquiry';
+import BookButton from './Booking';
 import FormStatus, { type Status } from './FormStatus';
 import Scene from './Scene';
+import ShipmentStatus from './ShipmentStatus';
 
 /** Booking numbers vary by carrier, so only clearly unusable input is turned away. */
 const problem = (v: string) =>
@@ -11,6 +14,18 @@ const problem = (v: string) =>
       : '';
 
 export default function Tracking() {
+  return (
+    <Scene id="tracking" labelledBy="tracking-title">
+      <p className="kicker">Shipment Tracking</p>
+      <h2 id="tracking-title">Track Your Shipment</h2>
+      <p className="lede">{API ? 'Enter your booking number and email to see the latest status.' : 'For actual shipment tracking, contact our team with your booking reference.'}</p>
+      {API ? <><ShipmentStatus /><BookButton /></> : <StatusRequest />}
+    </Scene>
+  );
+}
+
+/** Without the booking system, a status request is sent to the team instead. */
+function StatusRequest() {
   const [ref, setRef] = useState('');
   const [error, setError] = useState('');
   const [status, setStatus] = useState<Status>('idle');
@@ -30,10 +45,6 @@ export default function Tracking() {
   };
 
   return (
-    <Scene id="tracking" labelledBy="tracking-title">
-      <p className="kicker">Shipment Tracking</p>
-      <h2 id="tracking-title">Track Your Shipment</h2>
-      <p className="lede">For actual shipment tracking, contact our team with your booking reference.</p>
       <form onSubmit={submit} noValidate className="track">
         <label htmlFor="tracking-ref">Booking No. or Container ID</label>
         <div className="track-row">
@@ -50,6 +61,5 @@ export default function Tracking() {
         <p id="tracking-hint" className="hint">This sends a status request to our team. It is not live tracking.</p>
         <FormStatus status={status} text={toText(fields)} />
       </form>
-    </Scene>
   );
 }

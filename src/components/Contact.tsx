@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react';
 import { Clock, LoaderCircle, Mail, MapPin, Plus, Send } from 'lucide-react';
+import { API } from '../api';
 import { EMAIL, serviceOptions } from '../content';
 import { sendEnquiry, toText } from '../enquiry';
 import { set, useExperience } from '../experience/store';
+import BookButton from './Booking';
 import FormStatus, { type Status } from './FormStatus';
 import Scene from './Scene';
 
@@ -75,6 +77,7 @@ export default function Contact() {
       <p className="kicker">Contact Us</p>
       <h2 id="contact-title">Get in Touch</h2>
       <p className="lede">Have a shipping enquiry or need a quote? Reach out and our team will respond promptly.</p>
+      {API && <BookButton />}
 
       <form onSubmit={submit} noValidate className="form">
         {field('name', 'Full Name *', { required: true, autoComplete: 'name' })}
